@@ -386,7 +386,7 @@ static int mt6316_regulator_probe(struct platform_device *pdev)
 				continue;
 			}
 		} else {
-			dev_notice(dev, "%s dts node not found.\n", regulator_node_name);
+			dev_dbg(dev, "%s dts node not found.\n", regulator_node_name);
 		}
 	}
 
