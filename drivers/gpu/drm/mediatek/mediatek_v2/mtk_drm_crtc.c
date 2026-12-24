@@ -436,7 +436,7 @@ static void mtk_drm_crtc_reset(struct drm_crtc *crtc)
 		state->prop_val[CRTC_PROP_DISP_MODE_IDX] = lk_mode_index;
 		DDPMSG("init the refresh rate property to %llu\n", state->prop_val[CRTC_PROP_DISP_MODE_IDX]);
 	} else {
-		DDPMSG("init the refresh rate property fail!! of_property_read_u32 not found : %d\n", of_red);
+		DDPDBG("init the refresh rate property fail!! of_property_read_u32 not found : %d\n", of_red);
 	}
 #endif
 
