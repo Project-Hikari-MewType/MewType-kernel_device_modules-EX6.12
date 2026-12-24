@@ -454,7 +454,7 @@ static int parse_soc_limit_table(struct device *dev, struct bp_thl_priv *priv)
 	ret = of_property_read_u32_array(np, "soc-release-threshold", priv->soc_release,
 		priv->soc_max_stage);
 	if (ret) {
-		pr_notice("get soc-release-threshold error %d, use soc limit + 1\n", ret);
+		pr_debug("get soc-release-threshold error %d, use soc limit + 1\n", ret);
 		for (i = 0; i < priv->soc_max_stage; i++)
 			priv->soc_release[i] = priv->soc_limit[i] + 1;
 	}
