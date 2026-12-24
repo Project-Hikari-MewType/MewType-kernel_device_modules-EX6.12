@@ -2596,21 +2596,19 @@ static int probe(struct platform_device *pdev)
 			priv->irq = irq;
 			return irq;
 		} else if (irq < 0) {
-			dev_info(dev, "Optional AAL irq not found: %d\n", irq);
+			dev_dbg(dev, "Optional AAL irq not found: %d\n", irq);
 		} else {
 			ret = devm_request_irq(dev, irq, mml_aal_irq_handler,
 				IRQF_TRIGGER_NONE | IRQF_SHARED, dev_name(dev), priv);
 			if (ret)
-				dev_info(dev, "register irq fail: %d irg:%d\n", ret, irq);
+				dev_err(dev, "register irq fail: %d irq:%d\n", ret, irq);
 			else
-				dev_info(dev, "register irq success: %d irg:%d\n", ret, irq);
+				dev_dbg(dev, "register irq success: %d irq:%d\n", ret, irq);
 		}
 	}
 	priv->irq = irq;
 
 	mutex_init(&priv->irq_wq_lock);
-	dev_info(dev, "devm_request_irq success: %d irg:%d, %d\n",
-		ret, irq, priv->irq);
 
 	priv->phist = kzalloc((AAL_HIST_NUM+AAL_DUAL_INFO_NUM)*sizeof(u32),
 			GFP_KERNEL);
