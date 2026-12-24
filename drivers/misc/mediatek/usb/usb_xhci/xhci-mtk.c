@@ -682,11 +682,58 @@ static int xhci_mtk_clks_get(struct xhci_hcd_mtk *mtk)
 static int xhci_mtk_vregs_get(struct xhci_hcd_mtk *mtk)
 {
 	struct regulator_bulk_data *supplies = mtk->supplies;
+	int i;
 
 	supplies[0].supply = "vbus";
 	supplies[1].supply = "vusb33";
 
-	return devm_regulator_bulk_get(mtk->dev, BULK_VREGS_NUM, supplies);
+	for (i = 0; i < BULK_VREGS_NUM; i++) {
+		supplies[i].consumer = devm_regulator_get_optional(mtk->dev,
+								   supplies[i].supply);
+		if (IS_ERR(supplies[i].consumer)) {
+			int ret = PTR_ERR(supplies[i].consumer);
+
+			supplies[i].consumer = NULL;
+			if (ret == -ENODEV)
+				continue;
+			return ret;
+		}
+	}
+
+	return 0;
+}
+
+static int xhci_mtk_vregs_enable(struct xhci_hcd_mtk *mtk)
+{
+	int i, ret;
+
+	for (i = 0; i < BULK_VREGS_NUM; i++) {
+		if (!mtk->supplies[i].consumer)
+			continue;
+
+		ret = regulator_enable(mtk->supplies[i].consumer);
+		if (ret) {
+			dev_err(mtk->dev, "Failed to enable supply %s: %d\n",
+				mtk->supplies[i].supply, ret);
+			while (--i >= 0) {
+				if (mtk->supplies[i].consumer)
+					regulator_disable(mtk->supplies[i].consumer);
+			}
+			return ret;
+		}
+	}
+
+	return 0;
+}
+
+static void xhci_mtk_vregs_disable(struct xhci_hcd_mtk *mtk)
+{
+	int i;
+
+	for (i = BULK_VREGS_NUM - 1; i >= 0; i--) {
+		if (mtk->supplies[i].consumer)
+			regulator_disable(mtk->supplies[i].consumer);
+	}
 }
 
 static void xhci_mtk_quirks(struct device *dev, struct xhci_hcd *xhci)
@@ -847,7 +894,7 @@ static int xhci_mtk_probe(struct platform_device *pdev)
 
 	mtk->lpm_support = of_property_read_bool(node, "usb3-lpm-capable");
 	mtk->u2_lpm_disable = of_property_read_bool(node, "usb2-lpm-disable");
-	dev_err(dev, "u2 lpm is:%d\n", mtk->u2_lpm_disable);
+	dev_dbg(dev, "u2 lpm is:%d\n", mtk->u2_lpm_disable);
 	/* optional property, ignore the error if it does not exist */
 	of_property_read_u32(node, "mediatek,u3p-dis-msk",
 			     &mtk->u3p_dis_msk);
@@ -869,7 +916,7 @@ static int xhci_mtk_probe(struct platform_device *pdev)
 	pm_runtime_enable(dev);
 	pm_runtime_get_sync(dev);
 
-	ret = regulator_bulk_enable(BULK_VREGS_NUM, mtk->supplies);
+	ret = xhci_mtk_vregs_enable(mtk);
 	if (ret)
 		goto disable_pm;
 
@@ -934,8 +981,9 @@ static int xhci_mtk_probe(struct platform_device *pdev)
 			if (ops) {
 				dev_info(dev, "set offload vendor_ops data\n");
 				xhci->vendor_ops = ops;
-			} else
-				dev_info(dev, "failed to get offload data\n");
+			} else {
+				dev_dbg(dev, "USB offload provider not ready\n");
+			}
 			device_unlock(&offload_pdev->dev);
 			put_device(&offload_pdev->dev);
 		} else
@@ -1013,7 +1061,7 @@ disable_clk:
 	clk_bulk_disable_unprepare(BULK_CLKS_NUM, mtk->clks);
 
 disable_ldos:
-	regulator_bulk_disable(BULK_VREGS_NUM, mtk->supplies);
+	xhci_mtk_vregs_disable(mtk);
 
 disable_pm:
 	pm_runtime_put_noidle(dev);
@@ -1070,7 +1118,7 @@ static void xhci_mtk_remove(struct platform_device *pdev)
 	usb_put_hcd(hcd);
 	xhci_mtk_sch_exit(mtk);
 	clk_bulk_disable_unprepare(BULK_CLKS_NUM, mtk->clks);
-	regulator_bulk_disable(BULK_VREGS_NUM, mtk->supplies);
+	xhci_mtk_vregs_disable(mtk);
 
 	xhci_mtk_procfs_exit(mtk);
 
