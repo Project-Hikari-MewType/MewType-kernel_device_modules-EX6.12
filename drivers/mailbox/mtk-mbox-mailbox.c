@@ -272,7 +272,7 @@ static int tinysys_mbox_probe(struct platform_device *pdev)
 		pr_notice("[scmi] secure-sspm-mbox-clr support, secure_mbox_clr_support: %d\n",
 			secure_mbox_clr_support);
 	} else {
-		pr_notice("[scmi] secure-sspm-mbox-clr not support\n");
+		pr_debug("[scmi] secure-sspm-mbox-clr not support\n");
 	}
 
 	/* notify spm */
@@ -283,7 +283,7 @@ static int tinysys_mbox_probe(struct platform_device *pdev)
 		pr_notice("[scmi] secure-sspm-md2spm-clr support, secure_sspm_md2spm_clr_support: %d\n",
 			secure_sspm_md2spm_clr_support);
 	} else {
-		pr_notice("[scmi] secure-sspm_md2spm-clr not support\n");
+		pr_debug("[scmi] secure-sspm_md2spm-clr not support\n");
 	}
 
 	plat_data = (struct tinysys_mbox_plat *)of_device_get_match_data(dev);
