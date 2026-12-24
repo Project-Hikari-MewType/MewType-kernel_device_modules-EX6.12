@@ -1815,13 +1815,12 @@ static void check_dfx_param_data(struct mtk_charger *info)
 
 	if (!info->cp_master) {
 		info->cp_master = get_charger_by_name("cp_master");
-		chr_err("failed to get master cp charger\n");
+		if (!info->cp_master)
+			chr_err("failed to get master cp charger\n");
 	}
 
-	if (!info->cp_slave) {
+	if (!info->cp_slave)
 		info->cp_slave = get_charger_by_name("cp_slave");
-		chr_err("failed to get slave cp charger\n");
-	}
 
 	ret = power_supply_get_property(info->bms_psy, POWER_SUPPLY_PROP_CAPACITY, &pval);
 	if (ret) {
@@ -1983,15 +1982,12 @@ static void check_charge_data(struct mtk_charger *info)
 
 	if (!info->cp_master) {
 		info->cp_master = get_charger_by_name("cp_master");
-		chr_err("failed to get master cp charger\n");
-		// return;
+		if (!info->cp_master)
+			chr_err("failed to get master cp charger\n");
 	}
 
-	if (!info->cp_slave) {
+	if (!info->cp_slave)
 		info->cp_slave = get_charger_by_name("cp_slave");
-		chr_err("failed to get slave cp charger\n");
-		//return;
-	}
 
 	if (info->wls_online) {
 		if(!info->wls_psy) {
@@ -2013,10 +2009,8 @@ static void check_charge_data(struct mtk_charger *info)
 			info->wls_thermal_level = (info->thermal_remove)? 0 : val;
 	}
 
-	if (!info->load_switch_dev) {
+	if (!info->load_switch_dev)
 		info->load_switch_dev = get_charger_by_name("load_switch");
-		chr_err("failed to get load switch dev\n");
-	}
 
 	charger_dev_is_enabled(info->chg1_dev, &info->bbc_charge_enable);
 	charger_dev_is_charging_done(info->chg1_dev, &info->bbc_charge_done);

@@ -3398,8 +3398,11 @@ stop_charging:
 static void charger_set_cp_ovp(struct mtk_charger *info)
 {
 	if (!info->cp_master) {
-		chr_err("%s: cp_master not found!\n", __func__);
-		return;
+		info->cp_master = get_charger_by_name("cp_master");
+		if (!info->cp_master) {
+			chr_err("%s: cp_master not found!\n", __func__);
+			return;
+		}
 	}
 
 	if (info->wls_online) {
@@ -3444,10 +3447,9 @@ static bool charger_init_algo(struct mtk_charger *info)
 		return false;
 	}
 
+	info->cp_master = get_charger_by_name("cp_master");
+	info->cp_slave = get_charger_by_name("cp_slave");
 	info->load_switch_dev = get_charger_by_name("load_switch");
-	if (!info->load_switch_dev) {
-		chr_err("failed to get load switch dev\n");
-	}
 
 	chr_err("%s, start current_selector init flow: %s\n", __func__, info->curr_select_name);
 	if (strcmp(info->curr_select_name, "current_selector_master") == 0)
