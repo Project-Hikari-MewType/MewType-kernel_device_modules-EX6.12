@@ -3329,10 +3329,8 @@ static void cmdq_config_hwmboxes(struct device *dev, struct cmdq *cmdq)
 	struct of_phandle_args args;
 	int ret;
 
-	if (!cmdq->support_hwmbox) {
-		cmdq_err("not support hwmbox");
+	if (!cmdq->support_hwmbox)
 		return;
-	}
 
 	ret = of_count_phandle_with_args(dev->of_node, "hwmboxes-connect", "#page-cells");
 	if (ret < 0) {
@@ -3732,15 +3730,16 @@ static int cmdq_probe(struct platform_device *pdev)
 	cmdq_config_hwmboxes(dev, cmdq);
 	cmdq_config_init_buf(mtk_smmu_get_shared_device(dev), cmdq);
 
-	cmdq->clock = devm_clk_get(dev, "gce");
+	cmdq->clock = devm_clk_get_optional(dev, "gce");
 	if (IS_ERR(cmdq->clock)) {
-		cmdq_err("failed to get gce clk");
+		cmdq_err("failed to get gce clk: %ld", PTR_ERR(cmdq->clock));
 		cmdq->clock = NULL;
 	}
 
-	cmdq->clock_timer = devm_clk_get(dev, "gce-timer");
+	cmdq->clock_timer = devm_clk_get_optional(dev, "gce-timer");
 	if (IS_ERR(cmdq->clock_timer)) {
-		cmdq_err("failed to get gce timer clk");
+		cmdq_err("failed to get gce timer clk: %ld",
+			PTR_ERR(cmdq->clock_timer));
 		cmdq->clock_timer = NULL;
 	}
 

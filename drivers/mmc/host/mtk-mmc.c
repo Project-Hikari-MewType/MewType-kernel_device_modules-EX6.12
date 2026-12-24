@@ -4129,7 +4129,7 @@ static void msdc_of_property_parse(struct platform_device *pdev,
 
 	if (of_property_read_u32(pdev->dev.of_node, "req-vcore",
 		&host->req_vcore)) {
-		pr_info("mmc%d:failed to get req-vcore\n", host->id);
+		dev_dbg(&pdev->dev, "mmc%d: no req-vcore\n", host->id);
 		host->req_vcore = 0;
 	} else
 		pr_info("mmc%d:req-vcore:%d\n", host->id, host->req_vcore);
@@ -4178,10 +4178,8 @@ static const void *mtk_get_boot_property(struct device_node *np,
 	struct device_node *boot_node = NULL;
 
 	boot_node = of_parse_phandle(np, "bootmode", 0);
-	if (!boot_node) {
-		pr_info("boot_node is NULL\n");
+	if (!boot_node)
 		return NULL;
-	}
 	return of_get_property(boot_node, name, lenp);
 }
 
@@ -4429,13 +4427,16 @@ static int msdc_drv_probe(struct platform_device *pdev)
 		host_index = -1;
 	}
 
-	/* Get boot type from bootmode */
-	tag = (struct tag_bootmode *)mtk_get_boot_property(pdev->dev.of_node, "atag,boot", NULL);
-	if (!tag)
-		dev_info(&pdev->dev, "failed to get atag,boot\n");
-	else if ((tag->boottype != BOOTDEV_EMMC) && (host_index == 0)) {
-		dev_info(&pdev->dev, "no eMMC boot\n");
-		return -ENODEV;
+	/* Get boot type from bootmode (only the eMMC host needs it) */
+	if (host_index == 0) {
+		tag = (struct tag_bootmode *)mtk_get_boot_property(pdev->dev.of_node,
+			"atag,boot", NULL);
+		if (!tag)
+			dev_dbg(&pdev->dev, "no atag,boot\n");
+		else if (tag->boottype != BOOTDEV_EMMC) {
+			dev_info(&pdev->dev, "no eMMC boot\n");
+			return -ENODEV;
+		}
 	}
 
 	/* Allocate MMC host for this device */
@@ -4526,7 +4527,7 @@ static int msdc_drv_probe(struct platform_device *pdev)
 		(msdc_gpio == 2 && mmc->index == 0) ? "pull_down_v2" : "pull_down");
 	if (IS_ERR(host->pins_pull_down)) {
 		ret = PTR_ERR(host->pins_pull_down);
-		dev_info(&pdev->dev, "Cannot find pinctrl pull_down!\n");
+		dev_dbg(&pdev->dev, "no pinctrl pull_down state\n");
 		host->pins_pull_down = NULL;
 	}
 #endif
