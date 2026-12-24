@@ -1623,10 +1623,9 @@ static int fg_set_shutdown_mode(struct bq_fg_chip *bq)
 static bool battery_get_psy(struct bq_fg_chip *bq)
 {
 	bq->batt_psy = power_supply_get_by_name("battery");
-	if (!bq->batt_psy) {
-		fg_err("%s failed to get batt_psy", bq->log_tag);
+	if (!bq->batt_psy)
 		return false;
-	}
+
 	return true;
 }
 
@@ -1666,11 +1665,12 @@ static int fg_calc_shutdown_avgcurrent(struct bq_fg_chip *bq)
 	ktime_t now = ktime_get_boottime();
 	bool in_cooldown = true;
 
-	if (!battery_get_psy(bq)) {
-		fg_err("%s fg_update failed to get battery psy\n", bq->log_tag);
-	} else {
-		power_supply_get_property(bq->batt_psy, POWER_SUPPLY_PROP_STATUS, &pval);
-	}
+	if (!battery_get_psy(bq))
+		return bq->calc_shutdown_vol_current + 1;
+
+	if (power_supply_get_property(bq->batt_psy, POWER_SUPPLY_PROP_STATUS,
+				      &pval))
+		return bq->calc_shutdown_vol_current + 1;
 
 	if (last_chg_status != pval.intval) {
 		last_chg_change_time = now;
@@ -2273,44 +2273,47 @@ static void fg_update_status(struct bq_fg_chip *bq)
 		bq->rsoc, bq->raw_soc, bq->vbat, bq->cycle_count);
 
 	if (!battery_get_psy(bq)) {
-		fg_err("%s fg_update failed to get battery psy\n", bq->log_tag);
 		bq->ui_soc = bq->rsoc;
 		return;
-	} else {
-		bm = (struct mtk_battery_manager *)power_supply_get_drvdata(bq->batt_psy);
-		gm = bm->gm1;
-		time_now = ktime_get();
-		if (probe_time != -1 && (time_now - probe_time < 10000 )) {
-			bq->ui_soc = bq->rsoc;
-			goto out;
-		}
-		bq->ui_soc = bq_battery_soc_smooth_tracking_new(bq, bq->raw_soc, bq->rsoc, bq->ibat);
-		if(last_soc == -1)
-			last_soc = bq->ui_soc;
-		if((gm->night_charging || gm->smart_chg[SMART_CHG_ENDURANCE_PRO].en_ret) && bq->ui_soc > 80 && bq->ui_soc > last_soc){
-			bq->ui_soc = last_soc;
-			fg_err("%s last_soc = %d, soclmt[Night Endurance] = [%d %d]\n", __func__, last_soc, gm->night_charging, gm->smart_chg[SMART_CHG_ENDURANCE_PRO].en_ret);
-		}
+	}
+
+	bm = (struct mtk_battery_manager *)power_supply_get_drvdata(bq->batt_psy);
+	if (!bm || !bm->gm1) {
+		bq->ui_soc = bq->rsoc;
+		return;
+	}
+	gm = bm->gm1;
+	time_now = ktime_get();
+	if (probe_time != -1 && (time_now - probe_time < 10000 )) {
+		bq->ui_soc = bq->rsoc;
+		goto out;
+	}
+	bq->ui_soc = bq_battery_soc_smooth_tracking_new(bq, bq->raw_soc, bq->rsoc, bq->ibat);
+	if(last_soc == -1)
+		last_soc = bq->ui_soc;
+	if((gm->night_charging || gm->smart_chg[SMART_CHG_ENDURANCE_PRO].en_ret) && bq->ui_soc > 80 && bq->ui_soc > last_soc){
+		bq->ui_soc = last_soc;
+		fg_err("%s last_soc = %d, soclmt[Night Endurance] = [%d %d]\n", __func__, last_soc, gm->night_charging, gm->smart_chg[SMART_CHG_ENDURANCE_PRO].en_ret);
+	}
 
 out:
-		mca_log_err("[FG_STATUS] [UISOC RSOC RAWSOC TEMP_SOC SOH UISOH] = [%d %d %d %d %d %d], [VBAT CELL0 CELL1 IBAT TBAT FC FAST_MODE] = [%d %d %d %d %d %d %d]\n",
-			bq->ui_soc, bq->rsoc, bq->raw_soc, temp_soc, bq->soh, bq->ui_soh, bq->vbat, bq->cell_voltage[0], bq->cell_voltage[1], bq->ibat, bq->tbat, bq->batt_fc, bq->fast_chg);
+	mca_log_err("[FG_STATUS] [UISOC RSOC RAWSOC TEMP_SOC SOH UISOH] = [%d %d %d %d %d %d], [VBAT CELL0 CELL1 IBAT TBAT FC FAST_MODE] = [%d %d %d %d %d %d %d]\n",
+		bq->ui_soc, bq->rsoc, bq->raw_soc, temp_soc, bq->soh, bq->ui_soh, bq->vbat, bq->cell_voltage[0], bq->cell_voltage[1], bq->ibat, bq->tbat, bq->batt_fc, bq->fast_chg);
 
-		/*for power tool*/
-		mca_log_err("UISOC:%d CURRENT:%d RSOC:%d VOLTAGE:%d TEMP:%d HEALTH:%d RM:%d F:%d RAWSOC:%d, DODCOUNT:%d\n",
-			bq->ui_soc, bq->ibat * 1000, bq->rsoc, bq->vbat, bq->tbat,
-			bq->batt_health, bq->rm * 1000, bq->fcc * 1000, bq->raw_soc, bq->dod_count);
+	/*for power tool*/
+	mca_log_err("UISOC:%d CURRENT:%d RSOC:%d VOLTAGE:%d TEMP:%d HEALTH:%d RM:%d F:%d RAWSOC:%d, DODCOUNT:%d\n",
+		bq->ui_soc, bq->ibat * 1000, bq->rsoc, bq->vbat, bq->tbat,
+		bq->batt_health, bq->rm * 1000, bq->fcc * 1000, bq->raw_soc, bq->dod_count);
 
-		delta_temp = abs(last_temp - bq->tbat);
-		if (bq->batt_psy && (last_soc != bq->ui_soc || delta_temp > 5 || bq->ui_soc == 0 || bq->rsoc == 0)) {
-			fg_err("%s last_soc = %d, last_temp = %d, delta_temp = %d\n", __func__, last_soc, last_temp, delta_temp);
-			power_supply_changed(bq->batt_psy);
-		}
-
-		last_soc = bq->ui_soc;
-		if (delta_temp > 5)
-			last_temp = bq->tbat;
+	delta_temp = abs(last_temp - bq->tbat);
+	if (bq->batt_psy && (last_soc != bq->ui_soc || delta_temp > 5 || bq->ui_soc == 0 || bq->rsoc == 0)) {
+		fg_err("%s last_soc = %d, last_temp = %d, delta_temp = %d\n", __func__, last_soc, last_temp, delta_temp);
+		power_supply_changed(bq->batt_psy);
 	}
+
+	last_soc = bq->ui_soc;
+	if (delta_temp > 5)
+		last_temp = bq->tbat;
 }
 
 static void fg_monitor_workfunc(struct work_struct *work)
@@ -3785,11 +3788,9 @@ static int fg_get_property(struct power_supply *psy, enum power_supply_property 
 		if (bq->enable_shutdown_delay) {
 			if (val->intval <= 1 && !bq->vbatt_empty) {
 				tem = bq->tbat;
-				if (!battery_get_psy(bq)) {
-					fg_err("%s get capacity failed to get battery psy\n", bq->log_tag);
+				if (!battery_get_psy(bq))
 					break;
-				} else
-					power_supply_get_property(bq->batt_psy, POWER_SUPPLY_PROP_STATUS, &pval);
+				power_supply_get_property(bq->batt_psy, POWER_SUPPLY_PROP_STATUS, &pval);
 				if (pval.intval != POWER_SUPPLY_STATUS_CHARGING) {
 					if(bq->shutdown_delay == true) {
 						val->intval = 1;
@@ -3834,12 +3835,10 @@ static int fg_get_property(struct power_supply *psy, enum power_supply_property 
 			val->intval = bq->fake_tbat;
 			break;
 		}
-		if (!battery_get_psy(bq)) {
-			fg_err("%s fg_update failed to get battery psy\n", bq->log_tag);
-		} else {
+		if (battery_get_psy(bq)) {
 			bm = (struct mtk_battery_manager *)power_supply_get_drvdata(bq->batt_psy);
-			gm = bm->gm1;
-			if(gm != NULL){
+			if (bm && bm->gm1) {
+				gm = bm->gm1;
 				if (gm->extreme_cold_chg_flag) {
 					if (bq->tbat > 50)
 						bq->extreme_cold_temp = 60;
@@ -4625,21 +4624,18 @@ static int fg_parse_dt(struct bq_fg_chip *bq)
 
 	bq->slave_connect_gpio = of_get_named_gpio(node, "slave_connect_gpio", 0);
 	//fg_err("%s slave_connect_gpio = %d \n", bq->log_tag, bq->slave_connect_gpio );
-	if (!gpio_is_valid(bq->slave_connect_gpio)) {
-		fg_info("failed to parse slave_connect_gpio\n");
-		//  return -1;
-	}
+	if (!gpio_is_valid(bq->slave_connect_gpio))
+		fg_dbg("slave_connect_gpio not present\n");
+
 	bq_pinctrl = devm_pinctrl_get(bq->dev);
-	if (! IS_ERR_OR_NULL(bq_pinctrl)) {
+	if (!IS_ERR_OR_NULL(bq_pinctrl)) {
 		slave_connect_cfg = pinctrl_lookup_state(bq_pinctrl, "slave_connect_cfg");
-		if (! IS_ERR_OR_NULL(slave_connect_cfg)) {
+		if (!IS_ERR_OR_NULL(slave_connect_cfg)) {
 			pinctrl_select_state(bq_pinctrl, slave_connect_cfg);
-			fg_err("success to config slave_connect_cfg\n");
+			fg_info("configured slave_connect_cfg\n");
 		} else {
-			fg_err("failed to parse slave_connect_cfg\n");
+			fg_dbg("slave_connect_cfg state not present\n");
 		}
-	} else {
-		fg_err("failed to get pinctrl\n");
 	}
 
 	ret = of_property_read_u32(node, "normal_shutdown_vbat_1s", &bq->normal_shutdown_vbat);
@@ -4652,11 +4648,11 @@ static int fg_parse_dt(struct bq_fg_chip *bq)
 
 	ret = of_property_read_u32(node, "cool_critical_shutdown_vbat_1s", &bq->cool_critical_shutdown_vbat);
 	if (ret)
-		fg_err("%s failed to parse cool_critical_shutdown_vbat_1s\n", bq->log_tag);
+		fg_dbg("%s cool_critical_shutdown_vbat_1s not present\n", bq->log_tag);
 
 	ret = of_property_read_u32(node, "old_critical_shutdown_vbat_1s", &bq->old_critical_shutdown_vbat);
 	if (ret)
-		fg_err("%s failed to parse old_critical_shutdown_vbat_1s\n", bq->log_tag);
+		fg_dbg("%s old_critical_shutdown_vbat_1s not present\n", bq->log_tag);
 
 	ret = of_property_read_u32(node, "report_full_rsoc_1s", &bq->report_full_rsoc);
 	if (ret)
