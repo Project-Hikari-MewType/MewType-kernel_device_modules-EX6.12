@@ -9383,6 +9383,16 @@ static int mtk_charger_probe(struct platform_device *pdev)
 	info->battery_psy = power_supply_get_by_name("battery");
 
 	if (!info->battery_psy) {
+		struct device_node *bm_np;
+
+		bm_np = of_find_compatible_node(NULL, NULL,
+							"mediatek,battery manager");
+		if (bm_np) {
+			of_node_put(bm_np);
+			chr_debug("%s: battery manager not ready, defer\n",
+				  __func__);
+			return -EPROBE_DEFER;
+		}
 		info->smart_chg = devm_kcalloc(&pdev->dev,
 					      SMART_CHG_FEATURE_MAX_NUM + 1,
 					      sizeof(*info->smart_chg), GFP_KERNEL);
@@ -9468,7 +9478,7 @@ static int mtk_charger_probe(struct platform_device *pdev)
 #endif
 
 	info->bat_psy = devm_power_supply_get_by_phandle(&pdev->dev,
-		"gauge1");
+		"gauge");
 	if (IS_ERR_OR_NULL(info->bat_psy))
 		chr_err("%s: devm power fail to get bat_psy\n", __func__);
 
