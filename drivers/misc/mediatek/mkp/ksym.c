@@ -26,7 +26,7 @@ static bool init_debug_kinfo(void)
 		pr_info("mkp: %s success\n", __func__);
 		return true;
 	} else {
-		pr_info("mkp: %s failed\n", __func__);
+		pr_debug("mkp: %s not ready\n", __func__);
 		return false;
 	}
 }

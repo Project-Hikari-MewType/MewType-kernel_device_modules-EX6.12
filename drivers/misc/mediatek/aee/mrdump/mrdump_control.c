@@ -103,6 +103,8 @@ void mrdump_cblock_late_init(void)
 	}
 
 	machdesc_p = &mrdump_cblock->machdesc;
+	/* debug-kinfo is filled by its driver after mrdump module probe. */
+	mrdump_arch_fill_machdesc(machdesc_p);
 #if IS_ENABLED(CONFIG_KALLSYMS)
 	mrdump_cblock_kallsyms_init(&machdesc_p->kallsyms);
 #endif

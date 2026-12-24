@@ -214,7 +214,7 @@ unsigned long aee_get_stext(void)
 	if (p_stext)
 		return p_stext;
 
-	if (!p_stext)
+	if (mrdump_ka_done == MRDUMP_KA_MAGIC)
 		pr_info("%s failed", __func__);
 	return p_stext;
 }
@@ -225,7 +225,7 @@ unsigned long aee_get_etext(void)
 	if (p_etext)
 		return p_etext;
 
-	if (!p_etext)
+	if (mrdump_ka_done == MRDUMP_KA_MAGIC)
 		pr_info("%s failed", __func__);
 	return p_etext;
 }
@@ -233,7 +233,7 @@ EXPORT_SYMBOL(aee_get_etext);
 
 unsigned long aee_get_text(void)
 {
-	if (!p_text)
+	if (!p_text && mrdump_ka_done == MRDUMP_KA_MAGIC)
 		pr_info("%s failed", __func__);
 	return p_text;
 }
@@ -244,7 +244,7 @@ unsigned long aee_get_init_begin(void)
 	if (p_init_begin)
 		return p_init_begin;
 
-	if (!p_init_begin)
+	if (mrdump_ka_done == MRDUMP_KA_MAGIC)
 		pr_info("%s failed", __func__);
 	return p_init_begin;
 }
