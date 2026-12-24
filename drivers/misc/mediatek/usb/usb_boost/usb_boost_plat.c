@@ -219,8 +219,11 @@ static int usb_boost_probe(struct platform_device *pdev)
 	cpu_latency_qos_add_request(&pm_qos_req, PM_QOS_DEFAULT_VALUE);
 
 	usb_icc_path = of_icc_get(&pdev->dev, "icc-bw");
-	if (!usb_icc_path)
-		USB_BOOST_NOTICE("%s: can't get icc path\n", __func__);
+	if (IS_ERR(usb_icc_path)) {
+		USB_BOOST_NOTICE("%s: can't get icc path: %ld\n", __func__,
+				 PTR_ERR(usb_icc_path));
+		usb_icc_path = NULL;
+	}
 
 	if (of_find_property(node, "required-opps", NULL)) {
 		peak_bw = dvfsrc_get_required_opp_peak_bw(node, 0);
