@@ -283,7 +283,7 @@ static bool mminfra_check_scmi_status(void)
 		pr_notice("%s: get scmi_smi succeed id=%d!!\n", __func__, feature_id);
 		return true;
 	}
-	pr_notice("%s: not support mminfra scmi\n", __func__);
+	pr_debug("%s: not support mminfra scmi\n", __func__);
 	return false;
 }
 
