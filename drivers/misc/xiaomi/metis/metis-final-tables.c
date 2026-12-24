@@ -67,7 +67,7 @@ struct syscore_ops fas_syscore_ops = {
 };
 
 /* Original table .data+0x60: one real item and a zero terminator. */
-struct ctl_table clu_aff_table[2] = {
+struct ctl_table clu_aff_table[1] = {
 	{
 		.procname = "viptask_maxcpu_nr",
 		.data = &vip_task_max_cpu_nr,
@@ -75,7 +75,6 @@ struct ctl_table clu_aff_table[2] = {
 		.mode = 0644,
 		.proc_handler = proc_viptask_cpus_set,
 	},
-	{ },
 };
 
 static const struct kernel_param_ops param_ops_vip_link = {

@@ -232,7 +232,6 @@ struct ctl_table binder_prio_table[] = {
 		.proc_handler   = proc_dointvec,
 		.extra1         = SYSCTL_ZERO,
 	},
-	{ },
 };
 
 int __init binder_prio_init(void)
