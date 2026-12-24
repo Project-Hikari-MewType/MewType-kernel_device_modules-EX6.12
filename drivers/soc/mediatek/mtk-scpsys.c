@@ -1726,8 +1726,8 @@ static int mtk_pd_get_regmap(struct platform_device *pdev, struct regmap **regma
 	}
 
 	if (PTR_ERR(*regmap) == -ENODEV) {
-		dev_notice(&pdev->dev, "%s regmap is null(%ld)\n",
-				name, PTR_ERR(*regmap));
+		dev_dbg(&pdev->dev, "%s regmap is null(%ld)\n",
+			name, PTR_ERR(*regmap));
 
 		*regmap = NULL;
 	} else if (IS_ERR(*regmap)) {
@@ -1881,10 +1881,13 @@ struct scp *init_scp(struct platform_device *pdev,
 
 		scpd->data = data;
 
-		/* get cksys2 regmap from dts node */
-		ret = mtk_pd_get_regmap(pdev, &scpd->cksys2_regmap, "cksys2-regmap");
-		if (ret)
-			return ERR_PTR(ret);
+		/* get cksys2 regmap from dts node when a domain needs it */
+		if (MTK_SCPD_CAPS(scpd, MTK_SCPD_HWV_CHK_MUX_OPT)) {
+			ret = mtk_pd_get_regmap(pdev, &scpd->cksys2_regmap,
+						"cksys2-regmap");
+			if (ret)
+				return ERR_PTR(ret);
+		}
 
 		ret = init_basic_clks(pdev, scpd->clk, data->basic_clk_name);
 		if (ret)
