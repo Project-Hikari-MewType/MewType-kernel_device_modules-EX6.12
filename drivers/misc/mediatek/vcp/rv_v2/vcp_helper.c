@@ -3107,6 +3107,9 @@ static int vcp_device_probe(struct platform_device *pdev)
 				vcp_ipi_irqs[i].name);
 			continue;
 		}
+		if (vcp_ipi_irqs[i].order >= of_irq_count(node))
+			continue;
+
 		vcp_ipi_irqs[i].irq_no =
 			irq_of_parse_and_map(node, vcp_ipi_irqs[i].order);
 		if (!vcp_ipi_irqs[i].irq_no)

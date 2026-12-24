@@ -376,6 +376,9 @@ static int vcp_ipi_dbg_resume_noirq(struct device *dev)
 		return 0;
 
 	for (i = 0; i < IRQ_NUMBER; i++) {
+		if (!vcp_ipi_irqs[i].irq_no)
+			continue;
+
 		ret = irq_get_irqchip_state(vcp_ipi_irqs[i].irq_no,
 			IRQCHIP_STATE_PENDING, &state);
 		if (!ret && state) {
@@ -3442,6 +3445,9 @@ static int vcp_device_probe(struct platform_device *pdev)
 				vcp_ipi_irqs[i].name);
 			continue;
 		}
+		if (vcp_ipi_irqs[i].order >= of_irq_count(node))
+			continue;
+
 		vcp_ipi_irqs[i].irq_no =
 			irq_of_parse_and_map(node, vcp_ipi_irqs[i].order);
 		if (!vcp_ipi_irqs[i].irq_no)
