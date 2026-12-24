@@ -4183,9 +4183,8 @@ int step_jeita_init(struct mtk_charger *info, struct device *dev)
     }
 
 	info->burn_control_gpio = of_get_named_gpio(np, "burn_control_gpio", 0);
-	if (!gpio_is_valid(info->burn_control_gpio)) {
-		chr_err("failed to parse burn_control_gpio\n");
-	}
+	if (!gpio_is_valid(info->burn_control_gpio))
+		chr_debug("burn_control_gpio not present\n");
 
 	info->smart_snschg_support =  of_property_read_bool(np, "smart_snschg_support");
 	info->smart_snschg_nonsic_support =  of_property_read_bool(np, "smart_snschg_nonsic_support");
@@ -4251,8 +4250,6 @@ int step_jeita_init(struct mtk_charger *info, struct device *dev)
 
 
 	info->sic_support =  of_property_read_bool(np, "sic_support");
-	if (!info->sic_support)
-		chr_err("failed to parse sic_support\n");
 
 	info->vdm_adapter_close_vbus_support = of_property_read_bool(np, "vdm_adapter_close_vbus_support");
 

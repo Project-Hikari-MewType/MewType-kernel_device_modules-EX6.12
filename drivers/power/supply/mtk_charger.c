@@ -948,7 +948,7 @@ static void mtk_charger_parse_dt(struct mtk_charger *info,
 		else
 			info->comp_resist = 25;
 	} else {
-		chr_err("%s: failed to get current_selector\n", __func__);
+		chr_debug("%s: no current selector\n", __func__);
 		info->cs_hw_disable = true;
 		info->curr_select_name = "NULL";
 	}
@@ -3451,7 +3451,7 @@ static bool charger_init_algo(struct mtk_charger *info)
 	info->cp_slave = get_charger_by_name("cp_slave");
 	info->load_switch_dev = get_charger_by_name("load_switch");
 
-	chr_err("%s, start current_selector init flow: %s\n", __func__, info->curr_select_name);
+	chr_debug("%s, current selector init flow: %s\n", __func__, info->curr_select_name);
 	if (strcmp(info->curr_select_name, "current_selector_master") == 0)
 		info->cschg1_dev = get_charger_by_name("current_selector_master");
 
@@ -3470,9 +3470,9 @@ static bool charger_init_algo(struct mtk_charger *info)
 			chr_err("%s: failed to set cs1 cc to: %d mA.\n", __func__, AC_CS_NORMAL_CC);
 		}
 		info->cs_cc_now = AC_CS_NORMAL_CC;
-	} else {
-		chr_err("%s, *** Warning : can't find main current selector charger ***\n"
-			, __func__);
+	} else if (strcmp(info->curr_select_name, "NULL") != 0) {
+		chr_err("%s, can't find main current selector charger\n",
+			__func__);
 	}
 
 	alg = get_chg_alg_by_name("pe5p");
@@ -9602,9 +9602,14 @@ static int mtk_charger_probe(struct platform_device *pdev)
 	for (i = 0;i < MAX_TA_IDX;i++) {
 		info->adapter_dev[i] =
 			get_adapter_by_name(adapter_type_names[i]);
-		if (!info->adapter_dev[i])
-			chr_err("%s: No %s found\n", __func__, adapter_type_names[i]);
-		else {
+		if (!info->adapter_dev[i]) {
+			if (i == UFCS)
+				chr_debug("%s: No %s found\n", __func__,
+					  adapter_type_names[i]);
+			else
+				chr_err("%s: No %s found\n", __func__,
+					adapter_type_names[i]);
+		} else {
 			info->ta_nb[i].nb.notifier_call = notify_adapter_event;
 			info->ta_nb[i].info = info;
 			register_adapter_device_notifier(info->adapter_dev[i],

@@ -195,7 +195,7 @@ static inline int pd_parse_pdata_countries(
 	ret = of_property_read_u32(np, "pd,country-nr", (u32 *)&pd_port->country_nr) ?
 	      of_property_read_u32(np, "pd,country_nr", (u32 *)&pd_port->country_nr) : 0;
 	if (ret < 0) {
-		pr_err("%s get country nr fail\n", __func__);
+		pr_debug("%s: no country list\n", __func__);
 		pd_port->country_nr = 0;
 		return 0;
 	}

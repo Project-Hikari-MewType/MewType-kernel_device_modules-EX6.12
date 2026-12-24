@@ -105,8 +105,7 @@ int pd_hal_init_hardware(struct chg_alg_device *alg)
 	if (hal->chg2_dev)
 		pd_dbg("%s: Found secondary charger\n", __func__);
 	else
-		pd_err("%s: Error : can't find secondary charger\n",
-			__func__);
+		pd_dbg("%s: no secondary charger\n", __func__);
 
 	hal->adapter = get_adapter_by_name("pd_adapter");
 	if (hal->adapter)

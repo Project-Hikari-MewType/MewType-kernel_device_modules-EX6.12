@@ -4214,7 +4214,7 @@ static int mt6379_charger_probe(struct platform_device *pdev)
 
 	cdata->ufcs = ufcs_port_get_by_name("port.0");
 	if (!cdata->ufcs) {
-		dev_info(dev, "%s, Failed to get ufcs port\n", __func__);
+		dev_dbg(dev, "%s: ufcs port not present\n", __func__);
 	} else {
 		cdata->ufcs_noti.notifier_call = ufcs_port_notifier_call;
 		register_ufcs_dev_notifier(cdata->ufcs, &cdata->ufcs_noti);

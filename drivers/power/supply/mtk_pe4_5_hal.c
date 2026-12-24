@@ -110,8 +110,7 @@ int pe4_hal_init_hardware(struct chg_alg_device *alg)
 	if (hal->chg2_dev)
 		pe4_dbg("%s: Found secondary charger\n", __func__);
 	else
-		pe4_err("%s: Error : can't find secondary charger\n",
-			__func__);
+		pe4_dbg("%s: no secondary charger\n", __func__);
 
 	hal->pd_adapter = get_adapter_by_name("pd_adapter");
 	if (hal->pd_adapter)
@@ -125,8 +124,7 @@ int pe4_hal_init_hardware(struct chg_alg_device *alg)
 	if (hal->ufcs_adapter)
 		pe4_dbg("%s: Found ufcs adapter\n", __func__);
 	else
-		pe4_err("%s: note : can't find ufcs adapter\n",
-			__func__);
+		pe4_dbg("%s: no ufcs adapter\n", __func__);
 
 	if (!hal->pd_adapter && !hal->ufcs_adapter) {
 		pe4_err("%s: Error : can't find pd, ufcs adapter\n",

@@ -102,8 +102,7 @@ int pe2_hal_init_hardware(struct chg_alg_device *alg)
 	if (hal->chg2_dev)
 		pe2_dbg("%s: Found secondary charger\n", __func__);
 	else
-		pe2_err("%s: Error : can't find secondary charger\n",
-			__func__);
+		pe2_dbg("%s: no secondary charger\n", __func__);
 
 	return 0;
 }
