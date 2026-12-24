@@ -1919,7 +1919,7 @@ int mtk_devapc_probe(struct platform_device *pdev,
 	}
 
 	/* CCF (Common Clock Framework) */
-	mtk_devapc_ctx->devapc_infra_clk = devm_clk_get(&pdev->dev,
+	mtk_devapc_ctx->devapc_infra_clk = devm_clk_get_optional(&pdev->dev,
 			"devapc-infra-clock");
 	if (IS_ERR(mtk_devapc_ctx->devapc_infra_clk))
 		pr_info(PFX "(Infra) Cannot get devapc clock from CCF (%ld)\n",
@@ -1927,7 +1927,7 @@ int mtk_devapc_probe(struct platform_device *pdev,
 
 	proc_create("devapc_dbg", 0664, NULL, &devapc_dbg_fops);
 
-	if (!IS_ERR(mtk_devapc_ctx->devapc_infra_clk)) {
+	if (!IS_ERR_OR_NULL(mtk_devapc_ctx->devapc_infra_clk)) {
 		if (clk_prepare_enable(mtk_devapc_ctx->devapc_infra_clk)) {
 			pr_err(PFX " Cannot enable devapc clock\n");
 			return -EINVAL;
@@ -1950,7 +1950,7 @@ EXPORT_SYMBOL_GPL(mtk_devapc_probe);
 int mtk_devapc_remove(struct platform_device *dev)
 {
 	devapc_hre_deinit();
-	if (!IS_ERR(mtk_devapc_ctx->devapc_infra_clk))
+	if (!IS_ERR_OR_NULL(mtk_devapc_ctx->devapc_infra_clk))
 		clk_disable_unprepare(mtk_devapc_ctx->devapc_infra_clk);
 
 	return 0;
