@@ -21543,8 +21543,31 @@ static void mtk_crtc_get_event_name(struct mtk_drm_crtc *mtk_crtc, char *buf,
 		DDPPR_ERR("%s invalid event_id:%d\n", __func__, event_id);
 		memset(output_comp, 0, sizeof(output_comp));
 	}
+	if (len > 0) {
+		char *p;
+
+		for (p = buf; *p; p++)
+			if (*p == '-')
+				*p = '_';
+	}
 	if (len < 0)
 		DDPPR_ERR("%s:%d snprintf failed\n", __func__, __LINE__);
+}
+
+static int mtk_crtc_get_gce_event(struct device *dev, const char *name)
+{
+	int event;
+
+	if (of_property_match_string(dev->of_node, "gce-event-names", name) < 0) {
+		dev_dbg(dev, "optional GCE event %s is not described\n", name);
+		return -ENOENT;
+	}
+
+	event = cmdq_dev_get_event(dev, name);
+	if (event < 0)
+		dev_err(dev, "failed to parse GCE event %s: %d\n", name, event);
+
+	return event;
 }
 
 void mtk_crtc_update_gce_event(struct mtk_drm_crtc *mtk_crtc)
@@ -21556,7 +21579,7 @@ void mtk_crtc_update_gce_event(struct mtk_drm_crtc *mtk_crtc)
 	/* Load CRTC GCE event again after re-enable crtc */
 	for (i = 0; i < EVENT_TYPE_MAX; i++) {
 		mtk_crtc_get_event_name(mtk_crtc, buf, sizeof(buf), i);
-		mtk_crtc->gce_obj.event[i] = cmdq_dev_get_event(dev, buf);
+		mtk_crtc->gce_obj.event[i] = mtk_crtc_get_gce_event(dev, buf);
 	}
 }
 
@@ -21631,7 +21654,7 @@ static void mtk_crtc_init_gce_obj(struct drm_device *drm_dev,
 	/* Load CRTC GCE event */
 	for (i = 0; i < EVENT_TYPE_MAX; i++) {
 		mtk_crtc_get_event_name(mtk_crtc, buf, sizeof(buf), i);
-		mtk_crtc->gce_obj.event[i] = cmdq_dev_get_event(dev, buf);
+		mtk_crtc->gce_obj.event[i] = mtk_crtc_get_gce_event(dev, buf);
 	}
 
 	cmdq_buf = &(mtk_crtc->gce_obj.buf);
