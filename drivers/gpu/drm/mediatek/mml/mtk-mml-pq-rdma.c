@@ -1305,7 +1305,7 @@ static int probe(struct platform_device *pdev)
 
 	if (of_property_read_u16(dev->of_node, "event-frame-done",
 				 &priv->event_eof))
-		dev_err(dev, "read event frame_done fail\n");
+		dev_dbg(dev, "read event frame_done fail\n");
 
 	/* assign ops */
 	priv->comp.tile_ops = &rdma_tile_ops;
