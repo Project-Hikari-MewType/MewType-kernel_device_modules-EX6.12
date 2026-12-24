@@ -645,14 +645,14 @@ static int mtk_usb_extcon_vbus_init(struct mtk_extcon_info *extcon)
 	/* otg external boost probe first */
 	extcon->vdd_boost_en_gpio_a = of_get_named_gpio(dev->of_node, "vdd_boost_5v_en_a", 0);
 	if (!gpio_is_valid(extcon->vdd_boost_en_gpio_a)){
-		dev_info(dev, "failed to parse vdd_boost_5v_en_a\n");
+		dev_dbg(dev, "failed to parse vdd_boost_5v_en_a\n");
 	}else{
 		gpio_direction_output(extcon->vdd_boost_en_gpio_a, 0);
 		dev_info(dev, "parse vdd_boost_5v_en_a : %d OK!\n", extcon->vdd_boost_en_gpio_a);
 	}
 	extcon->vdd_boost_en_gpio_b = of_get_named_gpio(dev->of_node, "vdd_boost_5v_en_b", 0);
 	if (!gpio_is_valid(extcon->vdd_boost_en_gpio_b)){
-		dev_info(dev, "failed to parse vdd_boost_5v_en_b\n");
+		dev_dbg(dev, "failed to parse vdd_boost_5v_en_b\n");
 	}else{
 		gpio_direction_output(extcon->vdd_boost_en_gpio_b, 0);
 		dev_info(dev, "parse vdd_boost_5v_en_b : %d OK!\n", extcon->vdd_boost_en_gpio_b);
@@ -881,7 +881,7 @@ static int mtk_usb_extcon_gpio_init(struct mtk_extcon_info *extcon)
 	}
 
 	if (!extcon->id_gpiod && !extcon->vbus_gpiod) {
-		dev_info(dev, "failed to get gpios\n");
+		dev_dbg(dev, "no id/vbus gpios found\n");
 		return -ENODEV;
 	}
 
@@ -1078,7 +1078,9 @@ static int mtk_usb_extcon_probe(struct platform_device *pdev)
 
 	/* get id/vbus gpio resources */
 	ret = mtk_usb_extcon_gpio_init(extcon);
-	if (ret < 0)
+	if (ret == -ENODEV)
+		dev_dbg(dev, "no id/vbus pin found\n");
+	else if (ret < 0)
 		dev_info(dev, "failed to init id/vbus pin\n");
 
 #if IS_ENABLED(CONFIG_TCPC_CLASS)
