@@ -12582,13 +12582,13 @@ SKIP_OVLSYS_CONFIG:
 	ret = of_property_read_u32(disp_plat_dbg_node, "disp_plat_dbg_addr", &g_disp_plat_dbg_addr);
 	if (ret) {
 		g_disp_plat_dbg_addr = 0;
-		pr_info("%s: get disp_plat_dbg_addr fail\n", __func__);
+		dev_dbg(dev, "%s: get optional disp_plat_dbg_addr fail: %d\n", __func__, ret);
 	}
 
 	ret = of_property_read_u32(disp_plat_dbg_node, "disp_plat_dbg_size", &g_disp_plat_dbg_size);
 	if (ret) {
 		g_disp_plat_dbg_size = 0;
-		pr_info("%s: get disp_plat_dbg_size fail\n", __func__);
+		dev_dbg(dev, "%s: get optional disp_plat_dbg_size fail: %d\n", __func__, ret);
 	}
 
 	if ((g_disp_plat_dbg_addr > 0) && (g_disp_plat_dbg_size > 0)) {
