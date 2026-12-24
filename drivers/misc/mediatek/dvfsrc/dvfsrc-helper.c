@@ -1533,6 +1533,11 @@ static int mtk_dvfsrc_helper_probe(struct platform_device *pdev)
 		return -ENODEV;
 	}
 
+	if (!mtk_dvfsrc_is_enabled(dev->parent)) {
+		dev_info(dev, "dvfsrc disabled, skip helper initialization\n");
+		return 0;
+	}
+
 	parent_dev = to_platform_device(dev->parent);
 	dvfsrc = devm_kzalloc(&pdev->dev, sizeof(*dvfsrc), GFP_KERNEL);
 	if (!dvfsrc)
@@ -1594,6 +1599,9 @@ static void mtk_dvfsrc_helper_remove(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
 	struct mtk_dvfsrc *dvfsrc = platform_get_drvdata(pdev);
+
+	if (!dvfsrc)
+		return;
 
 	unregister_dvfsrc_debug_notifier(&dvfsrc->debug_notifier);
 	dvfsrc_unregister_sysfs(dev);
