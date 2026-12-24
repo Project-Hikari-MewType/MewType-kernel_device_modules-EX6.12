@@ -1352,8 +1352,12 @@ static void mtk_ddp_comp_set_larb(struct device *dev, struct device_node *node,
 
 	count = of_property_count_u32_elems(node, "mediatek,larb");
 	if (count <= 0) {
-		DDPPR_ERR("%s %s failed to parse mediatek,larb\n",
-			__func__, mtk_dump_comp_str(comp));
+		if (type == MTK_OVL_EXDMA)
+			DDPDBG("%s %s has no mediatek,larb\n",
+			       __func__, mtk_dump_comp_str(comp));
+		else
+			DDPPR_ERR("%s %s failed to parse mediatek,larb\n",
+				__func__, mtk_dump_comp_str(comp));
 		return;
 	} else if (count == 1) { /* 1-comp, 1-larb */
 		unsigned int larb_id;
@@ -1620,9 +1624,15 @@ int mtk_ddp_comp_init(struct device *dev, struct device_node *node,
 	/* get the first clk in the device node */
 	comp->clk = of_clk_get(node, 0);
 	if (IS_ERR(comp->clk)) {
+		int clk_err = PTR_ERR(comp->clk);
+
 		comp->clk = NULL;
-		DDPPR_ERR("%s, %s get clock fail!\n", __func__,
-				mtk_dump_comp_str_id(comp_id));
+		if (clk_err == -ENOENT)
+			DDPDBG("%s, %s has no component clock\n", __func__,
+			       mtk_dump_comp_str_id(comp_id));
+		else
+			DDPPR_ERR("%s, %s get clock fail: %d\n", __func__,
+				  mtk_dump_comp_str_id(comp_id), clk_err);
 	}
 
 	if (comp_id == DDP_COMPONENT_BLS ||
