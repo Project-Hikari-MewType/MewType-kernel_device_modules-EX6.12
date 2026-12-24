@@ -11475,7 +11475,7 @@ static int mtk_disp_oddmr_probe(struct platform_device *pdev)
 	if ((!ret_scp) && priv->dbi_data.support_scp)
 		DDPMSG("%s support scp-aod\n", __func__);
 	else {
-		DDPMSG("%s do not support scp-aod\n", __func__);
+		DDPDBG("%s do not support scp-aod\n", __func__);
 		priv->dbi_data.support_scp = 0;
 	}
 
