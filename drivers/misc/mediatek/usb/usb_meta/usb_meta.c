@@ -1298,7 +1298,7 @@ int meta_dt_get_mboot_params(void)
 
 		pr_notice("not fast mode [%c]", mode);
 	} else
-		pr_notice("cannot find \"%s=\" in cmdline", TAG_NAME);
+		pr_debug("cannot find \"%s\" in cmdline", TAG_NAME);
 
 	return 0;
 }
