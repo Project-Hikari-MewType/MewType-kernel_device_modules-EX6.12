@@ -1316,10 +1316,15 @@ get_phy:
 	ssusb->ldm_resp_delay =
 			of_property_read_bool(node, "mediatek,ldm-resp-delay");
 
-	otg_sx->vbus = devm_regulator_get(dev, "vbus");
+	otg_sx->vbus = devm_regulator_get_optional(dev, "vbus");
 	if (IS_ERR(otg_sx->vbus)) {
-		dev_err(dev, "failed to get vbus\n");
-		return PTR_ERR(otg_sx->vbus);
+		if (PTR_ERR(otg_sx->vbus) == -ENODEV) {
+			otg_sx->vbus = NULL;
+		} else {
+			dev_err(dev, "failed to get vbus: %ld\n",
+				PTR_ERR(otg_sx->vbus));
+			return PTR_ERR(otg_sx->vbus);
+		}
 	}
 
 	if (ssusb->dr_mode == USB_DR_MODE_HOST)
