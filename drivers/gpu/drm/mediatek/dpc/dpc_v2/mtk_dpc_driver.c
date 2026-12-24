@@ -1464,7 +1464,8 @@ irqreturn_t mt6989_mml_irq_handler(int irq, void *dev_id)
 	return IRQ_HANDLED;
 }
 
-static void get_addr_byname(const char *name, void __iomem **va, resource_size_t *pa)
+static void __get_addr_byname(const char *name, void __iomem **va,
+			      resource_size_t *pa, bool optional)
 {
 	void __iomem *_va;
 	struct resource *res;
@@ -1480,8 +1481,22 @@ static void get_addr_byname(const char *name, void __iomem **va, resource_size_t
 			DPCDUMP("mapping %s %pa done", name, &res->start);
 		} else
 			DPCERR("failed to map %s %pR", name, res);
-	} else
+	} else if (optional) {
+		pr_debug("[dpc] optional resource %s not found\n", name);
+	} else {
 		DPCERR("failed to map %s", name);
+	}
+}
+
+static void get_addr_byname(const char *name, void __iomem **va, resource_size_t *pa)
+{
+	__get_addr_byname(name, va, pa, false);
+}
+
+static void get_addr_byname_optional(const char *name, void __iomem **va,
+				     resource_size_t *pa)
+{
+	__get_addr_byname(name, va, pa, true);
 }
 
 static int dpc_res_init(struct mtk_dpc *priv)
@@ -1515,7 +1530,7 @@ static int dpc_res_init(struct mtk_dpc *priv)
 	get_addr_byname("mml0_pwr_chk",
 			&priv->mtcmos_cfg[DPC_SUBSYS_MML0].chk_va,
 			&priv->mtcmos_cfg[DPC_SUBSYS_MML0].chk_pa);
-	get_addr_byname("mminfra_hangfree", &priv->mminfra_hangfree, NULL);
+	get_addr_byname_optional("mminfra_hangfree", &priv->mminfra_hangfree, NULL);
 	get_addr_byname("vdisp_ao_cg_con", &priv->vdisp_ao_cg_con, NULL);
 
 	if (priv->mmsys_id == MMSYS_MT6991) {
