@@ -598,7 +598,9 @@ static int gpio_mi_t1_probe(struct platform_device *pdev)
 		ret = 0;
 	}
     config_gpio_count = 0;
-    ret = of_property_read_u32(dev->of_node, "first-gpio", &config_gpio_count);
+    ret = of_property_read_u32(dev->of_node, "first-gpio-index", &config_gpio_count);
+    if (ret)
+        ret = of_property_read_u32(dev->of_node, "first-gpio", &config_gpio_count);
     pr_info("first gpio = %d.\n", config_gpio_count);
     FIRST_GPIO_ID = config_gpio_count;
 
