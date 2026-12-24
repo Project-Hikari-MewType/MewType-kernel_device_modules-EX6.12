@@ -9,6 +9,7 @@
 #include <linux/mod_devicetable.h>
 #include <linux/mfd/core.h>
 #include <linux/module.h>
+#include <linux/of.h>
 #include <linux/of_platform.h>
 #include <linux/regmap.h>
 #include <linux/spmi.h>
@@ -47,6 +48,39 @@ static const struct regmap_config spmi_regmap_config = {
 	.use_single_write = true
 };
 
+static int mt6685_add_children(struct spmi_device *sdev)
+{
+	struct mfd_cell *cells;
+	int i, nr_cells = 0;
+
+	cells = devm_kcalloc(&sdev->dev, ARRAY_SIZE(mt6685_devs),
+			     sizeof(*cells), GFP_KERNEL);
+	if (!cells)
+		return -ENOMEM;
+
+	for (i = 0; i < ARRAY_SIZE(mt6685_devs); i++) {
+		struct device_node *np;
+
+		cells[nr_cells] = mt6685_devs[i];
+		np = of_get_compatible_child(sdev->dev.of_node,
+					     cells[nr_cells].of_compatible);
+		if (np) {
+			of_node_put(np);
+		} else {
+			/*
+			 * Optional child node is absent. Register the cell by
+			 * name without asking mfd-core to locate a DT node, so
+			 * name-matched drivers still work without warnings.
+			 */
+			cells[nr_cells].of_compatible = NULL;
+		}
+		nr_cells++;
+	}
+
+	return devm_mfd_add_devices(&sdev->dev, -1, cells, nr_cells,
+				    NULL, 0, NULL);
+}
+
 static int mt6685_spmi_probe(struct spmi_device *sdev)
 {
 	int ret;
@@ -58,8 +92,7 @@ static int mt6685_spmi_probe(struct spmi_device *sdev)
 		return PTR_ERR(regmap);
 	}
 
-	ret = devm_mfd_add_devices(&sdev->dev, -1, mt6685_devs,
-				   ARRAY_SIZE(mt6685_devs), NULL, 0, NULL);
+	ret = mt6685_add_children(sdev);
 	if (ret) {
 		pr_info("Failed to add child devices: %d\n", ret);
 		return ret;
