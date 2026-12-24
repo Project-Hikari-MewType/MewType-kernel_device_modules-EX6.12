@@ -68,7 +68,7 @@ static long set_state(struct drm_crtc *crtc, const char *name)
 
 	pState = pinctrl_lookup_state(priv->pctrl, name);
 	if (IS_ERR(pState)) {
-		DDPPR_ERR("lookup state '%s' failed\n", name);
+		DDPDBG("optional pinctrl state '%s' not found\n", name);
 		ret = PTR_ERR(pState);
 		goto exit;
 	}
@@ -325,8 +325,10 @@ static int mi_disp_request_err_flag(struct drm_crtc *crtc)
 			return ret;
 		} else
 			gpio_direction_input(mi_esd_ctx->err_flag_irq_gpio_second);
-	} else {
+	} else if (mi_esd_ctx->err_flag_irq_gpio_second) {
 		DDPPR_ERR("err_flag_irq_gpio_second is invalid\n");
+	} else {
+		DDPDBG("optional err_flag_irq_gpio_second is not defined\n");
 	}
 
 	if (mi_esd_ctx->err_flag_irq_gpio > 0) {
@@ -338,7 +340,7 @@ static int mi_disp_request_err_flag(struct drm_crtc *crtc)
 			DDPPR_ERR("display register esd irq failed\n");
 			return ret;
 		} else {
-			DDPPR_ERR("display register esd irq success\n");
+			DDPDBG("display register esd irq success\n");
 			disable_irq(mi_esd_ctx->err_flag_irq);
 		}
 	}
@@ -352,7 +354,7 @@ static int mi_disp_request_err_flag(struct drm_crtc *crtc)
 			DDPPR_ERR("display register esd irq second failed\n");
 			return ret;
 		} else {
-			DDPPR_ERR("display register esd irq second success\n");
+			DDPDBG("display register esd irq second success\n");
 			disable_irq(mi_esd_ctx->err_flag_irq_second);
 		}
 	}
