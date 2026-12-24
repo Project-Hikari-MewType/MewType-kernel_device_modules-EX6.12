@@ -3771,10 +3771,15 @@ static int mtk_dp_dt_parse_pdata(struct mtk_dp *mtk_dp,
 	mtk_dp->phyd_regs = of_iomap(dev->of_node, 1);
 	pm_runtime_enable(dev);
 
-	ret = of_property_read_u32_array(dev->of_node, "dptx,phy_params",
+	ret = of_property_read_u32_array(dev->of_node, "dptx,phy-params",
 		phy_params_dts, ARRAY_SIZE(phy_params_dts));
+	if (ret)
+		ret = of_property_read_u32_array(dev->of_node,
+			"dptx,phy_params", phy_params_dts,
+			ARRAY_SIZE(phy_params_dts));
 	if (ret) {
-		DPTXMSG("get phy_params fail, use default val, ret %d\n", ret);
+		dev_dbg(dev, "dptx,phy-params not found, use default values: %d\n",
+			ret);
 		mtk_dp_phy_param_init(mtk_dp,
 			phy_params_int, ARRAY_SIZE(phy_params_int));
 	} else
