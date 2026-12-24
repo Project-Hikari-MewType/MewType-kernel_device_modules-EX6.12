@@ -1555,24 +1555,36 @@ static int mtk_ddp_iommu_callback(int port, dma_addr_t mva, void *data)
 
 static void mtk_ddp_comp_iommu_register(struct mtk_ddp_comp *comp)
 {
-	int port = 0, index = 0, ret = 0;
+	struct of_phandle_args larb_args;
+	int count, index, ret;
 
 	if (!comp || !comp->dev)
 		return;
 
-	while (1) {
-		ret = of_property_read_u32_index(comp->dev->of_node,
-				"iommus", index * 2 + 1, &port);
-		if (ret < 0)
+	count = of_property_count_u32_elems(comp->dev->of_node,
+					    "mediatek,larb");
+	if (count <= 1)
+		return;
+
+	count >>= 1;
+	for (index = 0; index < count; index++) {
+		u32 port;
+
+		ret = of_parse_phandle_with_fixed_args(comp->dev->of_node,
+						       "mediatek,larb", 1,
+						       index, &larb_args);
+		if (ret)
 			break;
-		if (disp_helper_get_stage() ==
-			DISP_HELPER_STAGE_NORMAL)
+
+		port = larb_args.args[0];
+		of_node_put(larb_args.np);
+
+		if (disp_helper_get_stage() == DISP_HELPER_STAGE_NORMAL)
 			mtk_iommu_register_fault_callback(
 						port, mtk_ddp_iommu_callback,
 						comp, false);
 		DDPINFO("%s, id:%s-%u, register the %d port:0x%x\n",
 			__func__, mtk_dump_comp_str_id(comp->id), comp->id, index, port);
-		index++;
 	}
 }
 
