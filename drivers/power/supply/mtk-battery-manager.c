@@ -2078,20 +2078,22 @@ static int mtk_bm_probe(struct platform_device *pdev)
 		} else
 			pr_err("[%s]gauge1 is not rdy\n", __func__);
 	}
-	psy = devm_power_supply_get_by_phandle(&pdev->dev,
-								 "gauge2");
+	if (of_find_property(pdev->dev.of_node, "gauge2", NULL)) {
+		psy = devm_power_supply_get_by_phandle(&pdev->dev,
+								     "gauge2");
 
-	if (psy == NULL || IS_ERR(psy)) {
-		pr_err("[%s]can not get gauge2 psy\n", __func__);
-	} else {
-		gauge = (struct mtk_gauge *)power_supply_get_drvdata(psy);
-		if (gauge != NULL) {
-			bm->gm2 = gauge->gm;
-			bm->gm2->id = 1;
-			bm->gm2->bm = bm;
-			bm->gm2->netlink_send = mtk_bm_handler;
-		} else
-			pr_err("[%s]gauge2 is not rdy\n", __func__);
+		if (psy == NULL || IS_ERR(psy)) {
+			pr_err("[%s]can not get gauge2 psy\n", __func__);
+		} else {
+			gauge = (struct mtk_gauge *)power_supply_get_drvdata(psy);
+			if (gauge != NULL) {
+				bm->gm2 = gauge->gm;
+				bm->gm2->id = 1;
+				bm->gm2->bm = bm;
+				bm->gm2->netlink_send = mtk_bm_handler;
+			} else
+				pr_err("[%s]gauge2 is not rdy\n", __func__);
+		}
 	}
 
 	if (bm->gm1 != NULL) {
