@@ -24,6 +24,7 @@
 #include <linux/uaccess.h>
 #include <linux/wait.h>
 #include <linux/vmalloc.h>
+#include <linux/workqueue.h>
 #include "log_store_kernel.h"
 #include "mrdump_helper.h"
 
@@ -56,6 +57,11 @@ static u32 last_boot_phase = FLAG_INVALID;
 static struct regmap *map;
 static u32 pmic_addr;
 static bool early_log_disable;
+static u32 pending_pmic_boot_phase;
+static bool pmic_boot_phase_pending;
+static int pmic_boot_phase_retries;
+static void pmic_boot_phase_work_fn(struct work_struct *work);
+static DECLARE_DELAYED_WORK(pmic_boot_phase_work, pmic_boot_phase_work_fn);
 
 #if IS_ENABLED(CONFIG_MTK_LOG_STORE_BOOTPROF)
 struct log_store_partition *expdb_logstore;
@@ -595,7 +601,8 @@ EXPORT_SYMBOL_GPL(close_monitor_thread);
 bool get_pmic_interface(void)
 {
 	struct device_node *np;
-	struct platform_device *pmic_pdev = NULL;
+	struct device_node *child;
+	struct platform_device *pmic_pdev;
 	unsigned int reg_val = 0;
 
 	if (pmic_addr == 0)
@@ -603,47 +610,97 @@ bool get_pmic_interface(void)
 
 	np = of_find_node_by_name(NULL, "pmic");
 	if (!np) {
-		pr_err("log_store: pmic node not found.\n");
+		pr_debug("log_store: pmic node not found\n");
 		return false;
 	}
 
-	pmic_pdev = of_find_device_by_node(np->child);
+	/*
+	 * Look up the first child of the PMIC node. The child platform
+	 * device is created by the SPMI PMIC driver, so it may not exist
+	 * yet when log_store runs early in module initialization.
+	 */
+	child = of_get_next_child(np, NULL);
+	of_node_put(np);
+	if (!child)
+		return false;
+
+	pmic_pdev = of_find_device_by_node(child);
+	of_node_put(child);
 	if (!pmic_pdev) {
-		pr_err("log_store: pmic child device not found.\n");
+		pr_debug("log_store: pmic child device not ready\n");
 		return false;
 	}
 
-	/* get regmap */
+	/* get regmap from the parent SPMI PMIC device */
 	map = dev_get_regmap(pmic_pdev->dev.parent, NULL);
+	put_device(&pmic_pdev->dev);
 	if (!map) {
-		pr_err("log_store:pmic regmap not found.\n");
+		pr_debug("log_store: pmic regmap not ready\n");
 		return false;
 	}
 	regmap_read(map, pmic_addr, &reg_val);
 	pr_info("log_store:read pmic register value 0x%x.\n", reg_val);
 	return true;
-
 }
 EXPORT_SYMBOL_GPL(get_pmic_interface);
 
-u32 set_pmic_boot_phase(u32 boot_phase)
+static u32 pmic_write_boot_phase(u32 boot_phase)
 {
-	unsigned int reg_val = 0, ret;
+	unsigned int reg_val = 0;
+	int ret;
 
-	if (!map) {
-		if (get_pmic_interface() == false)
-			return -1;
-	}
-	boot_phase = boot_phase & BOOT_PHASE_MASK;
+	boot_phase &= BOOT_PHASE_MASK;
 	ret = regmap_read(map, pmic_addr, &reg_val);
-	if (ret == 0) {
-		reg_val = reg_val & (BOOT_PHASE_MASK << LAST_BOOT_PHASE_SHIFT);
-		reg_val |= boot_phase;
-		ret = regmap_write(map, pmic_addr, reg_val);
-		pr_info("log_store: write pmic value 0x%x, ret 0x%x.\n", reg_val, ret);
-	}
+	if (ret)
+		return ret;
+	reg_val = (reg_val & (BOOT_PHASE_MASK << LAST_BOOT_PHASE_SHIFT)) |
+		  boot_phase;
+	ret = regmap_write(map, pmic_addr, reg_val);
+	if (!ret)
+		pr_info("log_store: write pmic value 0x%x, ret 0x%x.\n",
+			reg_val, ret);
 
 	return ret;
+}
+
+static void pmic_boot_phase_work_fn(struct work_struct *work)
+{
+	if (!pmic_boot_phase_pending)
+		return;
+
+	if (!map && !get_pmic_interface()) {
+		if (--pmic_boot_phase_retries > 0) {
+			schedule_delayed_work(&pmic_boot_phase_work, HZ / 10);
+		} else {
+			pmic_boot_phase_pending = false;
+			pr_debug("log_store: pmic not ready, skip boot phase update\n");
+		}
+		return;
+	}
+
+	pmic_boot_phase_pending = false;
+	pmic_boot_phase_retries = 0;
+	pmic_write_boot_phase(pending_pmic_boot_phase);
+	if (last_boot_phase == 0)
+		get_pmic_boot_phase();
+}
+
+u32 set_pmic_boot_phase(u32 boot_phase)
+{
+	boot_phase = boot_phase & BOOT_PHASE_MASK;
+
+	if (!map && !get_pmic_interface()) {
+		pending_pmic_boot_phase = boot_phase;
+		pmic_boot_phase_pending = true;
+		if (pmic_boot_phase_retries == 0) {
+			pmic_boot_phase_retries = 100;
+			schedule_delayed_work(&pmic_boot_phase_work, HZ / 10);
+		}
+		return -1;
+	}
+
+	pmic_boot_phase_pending = false;
+	return pmic_write_boot_phase(boot_phase);
 }
 EXPORT_SYMBOL_GPL(set_pmic_boot_phase);
 
@@ -651,13 +708,10 @@ u32 get_pmic_boot_phase(void)
 {
 	unsigned int reg_val = 0, ret;
 
-	if (!map) {
-		if (get_pmic_interface() == false)
-			return -1;
-	}
+	if (!map && !get_pmic_interface())
+		return -1;
 
 	ret = regmap_read(map, pmic_addr, &reg_val);
-
 	if (ret == 0) {
 		reg_val = (reg_val >> LAST_BOOT_PHASE_SHIFT) & BOOT_PHASE_MASK;
 		last_boot_phase = reg_val;
@@ -702,7 +756,7 @@ void set_boot_phase(u32 step)
 
 	if (sram_header->reserve[SRAM_PMIC_BOOT_PHASE] == FLAG_ENABLE) {
 		set_pmic_boot_phase(step);
-		if (last_boot_phase == 0)
+		if (map && last_boot_phase == 0)
 			get_pmic_boot_phase();
 	}
 
@@ -1191,6 +1245,7 @@ static void __exit log_store_exit(void)
 
 	if (entry)
 		proc_remove(entry);
+	cancel_delayed_work_sync(&pmic_boot_phase_work);
 
 #if IS_ENABLED(CONFIG_MTK_LOG_STORE_BOOTPROF)
 	close_monitor_thread();
