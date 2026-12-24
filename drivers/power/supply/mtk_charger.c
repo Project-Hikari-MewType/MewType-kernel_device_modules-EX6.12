@@ -3478,7 +3478,7 @@ static bool charger_init_algo(struct mtk_charger *info)
 	alg = get_chg_alg_by_name("pe5p");
 	info->alg[idx] = alg;
 	if (alg == NULL)
-		chr_err("get pe5p fail\n");
+		chr_debug("pe5p algorithm not loaded\n");
 	else {
 		chr_err("get pe5p success\n");
 		alg->config = info->config;
@@ -3491,7 +3491,7 @@ static bool charger_init_algo(struct mtk_charger *info)
 	alg = get_chg_alg_by_name("hvbp");
 	info->alg[idx] = alg;
 	if (alg == NULL)
-		chr_err("get hvbp fail\n");
+		chr_debug("hvbp algorithm not loaded\n");
 	else {
 		chr_err("get hvbp success\n");
 		alg->config = info->config;
@@ -3504,7 +3504,7 @@ static bool charger_init_algo(struct mtk_charger *info)
 	alg = get_chg_alg_by_name("pe5");
 	info->alg[idx] = alg;
 	if (alg == NULL)
-		chr_err("get pe5 fail\n");
+		chr_debug("pe5 algorithm not loaded\n");
 	else {
 		chr_err("get pe5 success\n");
 		alg->config = info->config;
@@ -4893,9 +4893,9 @@ static int psy_charger_get_property(struct power_supply *psy,
 		    idx == HVDVCHG1_SETTING || idx == HVDVCHG2_SETTING) {
 			val->intval = false;
 			alg = get_chg_alg_by_name("pe5");
-			if (alg == NULL)
-				chr_err("get pe5 fail\n");
-			else {
+			if (alg == NULL) {
+				chr_debug("pe5 algorithm not loaded\n");
+			} else {
 				ret = chg_alg_is_algo_ready(alg);
 				if (ret == ALG_RUNNING)
 					val->intval = true;
