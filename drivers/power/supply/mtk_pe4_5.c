@@ -2239,6 +2239,9 @@ static int mtk_pe45_probe(struct platform_device *pdev)
 {
 	struct mtk_pe45 *pe4 = NULL;
 
+	if (!chg_alg_gauge_ready(&pdev->dev))
+		return -EPROBE_DEFER;
+
 	pr_notice("%s: starts\n", __func__);
 
 	pe4 = devm_kzalloc(&pdev->dev, sizeof(*pe4), GFP_KERNEL);

@@ -1409,6 +1409,9 @@ static int mtk_pd_probe(struct platform_device *pdev)
 {
 	struct mtk_pd *pd = NULL;
 
+	if (!chg_alg_gauge_ready(&pdev->dev))
+		return -EPROBE_DEFER;
+
 	pr_notice("%s: starts\n", __func__);
 
 	pd = devm_kzalloc(&pdev->dev, sizeof(*pd), GFP_KERNEL);

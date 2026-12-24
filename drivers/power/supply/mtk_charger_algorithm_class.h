@@ -16,6 +16,8 @@
 #include <linux/kernel.h>
 #include <linux/device.h>
 #include <linux/mutex.h>
+#include <linux/of.h>
+#include <linux/power_supply.h>
 
 #define PE_ID    (1 << 0)
 #define PE2_ID   (1 << 1)
@@ -28,6 +30,23 @@
 struct chg_alg_properties {
 	const char *alias_name;
 };
+
+static inline bool chg_alg_gauge_ready(struct device *dev)
+{
+	struct power_supply *psy;
+
+	if (!dev->of_node || !of_find_property(dev->of_node, "gauge", NULL))
+		return true;
+
+	psy = power_supply_get_by_phandle(dev->of_node, "gauge");
+	if (IS_ERR(psy))
+		return true;
+	if (!psy)
+		return false;
+
+	power_supply_put(psy);
+	return true;
+}
 
 /*
  * ALG_INIT_FAIL: hw init fail
