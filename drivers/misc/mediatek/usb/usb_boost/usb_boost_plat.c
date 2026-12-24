@@ -222,8 +222,12 @@ static int usb_boost_probe(struct platform_device *pdev)
 	if (!usb_icc_path)
 		USB_BOOST_NOTICE("%s: can't get icc path\n", __func__);
 
-	peak_bw = dvfsrc_get_required_opp_peak_bw(node, 0);
-	USB_BOOST_NOTICE("%s: peak_bw(%x)\n", __func__, peak_bw);
+	if (of_find_property(node, "required-opps", NULL)) {
+		peak_bw = dvfsrc_get_required_opp_peak_bw(node, 0);
+		USB_BOOST_NOTICE("%s: peak_bw(%x)\n", __func__, peak_bw);
+	} else {
+		peak_bw = 0;
+	}
 
 	reg = devm_regulator_get_optional(&pdev->dev, "dvfsrc-vcore");
 
