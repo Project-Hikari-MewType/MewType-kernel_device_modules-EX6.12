@@ -1474,6 +1474,9 @@ static void mtk_uart_apdma_parse_peri(struct platform_device *pdev)
 		unsigned int peri_apdma_base = 0, peri_apdma_mask = 0, peri_apdma_val = 0;
 		unsigned int index = 0;
 
+		if (!of_find_property(pdev->dev.of_node, "peri-regs", NULL))
+			return;
+
 		index = of_property_read_u32_index(pdev->dev.of_node,
 			"peri-regs", 0, &peri_apdma_base);
 		if (index) {
@@ -1603,7 +1606,7 @@ static int mtk_uart_apdma_probe(struct platform_device *pdev)
 
 		if (of_property_read_u32_index(pdev->dev.of_node,
 			"peri-axi-dbg", 0, &peri_0_axi_dbg))
-			pr_notice("[%s] get peri-axi-dbg fail\n", __func__);
+			dev_dbg(&pdev->dev, "no peri-axi-dbg property\n");
 
 		if (!mtkd->support_wakeup) {
 			clk_count = 0;
