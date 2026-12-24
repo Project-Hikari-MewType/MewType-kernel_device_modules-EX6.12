@@ -4719,6 +4719,7 @@ sw_info,frame_id,custom,pipeline_stage,RPID,UID";
 	mmqos: interconnect {
 		compatible = "mediatek,mt6991-mmqos";
 		#mtk-interconnect-cells = <1>;
+		#interconnect-cells = <1>;
 		mediatek,larbs-supply = <&smi_larb0 &smi_larb1 &smi_larb2
 					&smi_larb3  &smi_larb4  &smi_larb5 &smi_larb6
 					&smi_larb7  &smi_larb8  &smi_larb9 &smi_larb10
