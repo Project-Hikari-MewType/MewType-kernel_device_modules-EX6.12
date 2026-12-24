@@ -54,6 +54,7 @@ struct pdchk_ops {
 	const char *(*get_pd_name)(int idx);
 	bool (*get_mtcmos_sw_state)(struct generic_pm_domain *pd);
 	void (*verify_debug_flow)(struct clk_event_data *clkd);
+	int (*get_pd_provider_domain_count)(struct device_node *np);
 };
 
 void pdchk_common_init(const struct pdchk_ops *ops);

@@ -7,6 +7,7 @@
 #include <linux/io.h>
 #include <linux/mod_devicetable.h>
 #include <linux/module.h>
+#include <linux/of.h>
 #include <linux/platform_device.h>
 #include <linux/spinlock.h>
 
@@ -1324,6 +1325,22 @@ static void verify_debug_flow(struct clk_event_data *clkd)
 	pdchk_bug_on_flag = true;
 }
 
+static int get_pd_provider_domain_count(struct device_node *np)
+{
+	if (!of_device_is_available(np))
+		return 0;
+
+	if (of_device_is_compatible(np, "mediatek,mt6991-scpsys-hwv") ||
+	    of_device_is_compatible(np, "mediatek,mt6991-scpsys"))
+		return MT6991_SPM_POWER_DOMAIN_NR;
+
+	if (of_device_is_compatible(np, "mediatek,mt6991-hfrpsys-hwv") ||
+	    of_device_is_compatible(np, "mediatek,mt6991-hfrpsys"))
+		return MT6991_MMPC_POWER_DOMAIN_NR;
+
+	return 0;
+}
+
 /*
  * init functions
  */
@@ -1347,6 +1364,7 @@ static struct pdchk_ops pdchk_mt6991_ops = {
 	.get_pd_name = get_pd_name,
 	.get_mtcmos_sw_state = get_mtcmos_sw_state,
 	.verify_debug_flow = verify_debug_flow,
+	.get_pd_provider_domain_count = get_pd_provider_domain_count,
 };
 
 static int pd_chk_mt6991_probe(struct platform_device *pdev)

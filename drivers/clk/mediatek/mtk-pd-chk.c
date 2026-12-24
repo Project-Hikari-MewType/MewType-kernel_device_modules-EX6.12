@@ -464,15 +464,33 @@ static int set_genpd_notify(void)
 
 	do {
 		unsigned int pd_idx = 0;
+		int provider_count = -1;
+
+		if (pdchk_ops && pdchk_ops->get_pd_provider_domain_count &&
+		    !is_in_pd_list(i))
+			break;
 
 		node = of_find_node_with_property(node, "#power-domain-cells");
 		if (!node)
 			break;
+
+		if (pdchk_ops && pdchk_ops->get_pd_provider_domain_count) {
+			provider_count = pdchk_ops->get_pd_provider_domain_count(node);
+			if (provider_count <= 0)
+				continue;
+		}
+
 		do {
 			struct of_phandle_args pa;
 			char pd_dev_name[DEVN_LEN];
 
+			if (provider_count >= 0 &&
+			    pd_idx >= (unsigned int)provider_count)
+				break;
+
 			if (!is_in_pd_list(i)) {
+				if (provider_count >= 0)
+					break;
 				pd_idx++;
 				i++;
 				continue;
@@ -531,8 +549,10 @@ static int set_genpd_notify(void)
 			pd_idx++;
 			i++;
 		} while (!r && i < MAX_PD_NUM);
-		node_cnt++;
-		pr_notice("%d\n", node_cnt);
+		if (provider_count != 0) {
+			node_cnt++;
+			pr_notice("%d\n", node_cnt);
+		}
 	} while (node && i < MAX_PD_NUM);
 
 	if (!node_cnt) {
