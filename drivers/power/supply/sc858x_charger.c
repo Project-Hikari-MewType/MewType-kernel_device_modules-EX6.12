@@ -1616,19 +1616,26 @@ static int sc858x_check_work_mode(struct sc858x_chip *sc, int work_mode)
 
 static int sc858x_register_charger(struct sc858x_chip *sc, int work_mode)
 {
+	const char *name;
+
 	switch (work_mode) {
 	case SC858X_STANDALONG:
-		sc->chg_dev = charger_device_register("cp_master", sc->dev, sc, &sc858x_chg_ops, &sc->chg_props);
+	case SC858X_MASTER:
+		name = "cp_master";
 		break;
 	case SC858X_SLAVE:
-		sc->chg_dev = charger_device_register("cp_slave", sc->dev, sc, &sc858x_chg_ops, &sc->chg_props);
-		break;
-	case SC858X_MASTER:
-		sc->chg_dev = charger_device_register("cp_master", sc->dev, sc, &sc858x_chg_ops, &sc->chg_props);
+		name = "cp_slave";
 		break;
 	default:
 		dev_err(sc->dev, "not support work_mode\n");
 		return -EINVAL;
+	}
+
+	sc->chg_dev = charger_device_register(name, sc->dev, sc,
+					      &sc858x_chg_ops, &sc->chg_props);
+	if (IS_ERR(sc->chg_dev)) {
+		dev_err(sc->dev, "failed to register %s charger\n", name);
+		return PTR_ERR(sc->chg_dev);
 	}
 
 	return 0;
