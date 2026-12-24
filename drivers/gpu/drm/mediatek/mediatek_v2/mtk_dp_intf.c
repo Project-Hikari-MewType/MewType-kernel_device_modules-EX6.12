@@ -817,6 +817,37 @@ static int irq_tl;
 static unsigned long long dp_intf_bw;
 static struct mtk_dp_intf *g_dp_intf;
 
+static int mtk_dp_intf_map_apmixed(struct mtk_dp_intf *dp_intf)
+{
+	const struct mtk_dp_intf_video_clock *cfg;
+	struct device_node *node;
+
+	if (clk_apmixed_base)
+		return 0;
+
+	cfg = dp_intf->driver_data->video_clock_cfg;
+	if (!cfg || !cfg->compatible)
+		return -ENODEV;
+
+	node = of_find_compatible_node(NULL, NULL, cfg->compatible);
+	if (!node) {
+		DPTXDBG("[CLK_APMIXED] compatible node %s not found\n",
+			cfg->compatible);
+		return -ENODEV;
+	}
+
+	clk_apmixed_base = of_iomap(node, 0);
+	of_node_put(node);
+	if (!clk_apmixed_base) {
+		DPTXERR("[CLK_APMIXED] io map failed\n");
+		return -ENOMEM;
+	}
+
+	DPTXDBG("clk_apmixed_base mapped: 0x%lx\n",
+		(unsigned long)clk_apmixed_base);
+	return 0;
+}
+
 static inline struct mtk_dp_intf *comp_to_dp_intf(struct mtk_ddp_comp *comp)
 {
 	return container_of(comp, struct mtk_dp_intf, ddp_comp);
@@ -1301,7 +1332,6 @@ void mtk_dp_inf_video_clock(struct mtk_dp_intf *dp_intf)
 	unsigned int con0_reg;
 	unsigned int con1_reg;
 	int ret = 0;
-	struct device_node *node;
 	struct mtk_drm_crtc *mtk_crtc;
 	struct mtk_drm_private *priv;
 
@@ -1335,20 +1365,11 @@ void mtk_dp_inf_video_clock(struct mtk_dp_intf *dp_intf)
 		DPTXMSG("%s:clksrc %x,con1 %x,con0_reg %x,con1_reg %x,compatible %s",
 		__func__, clksrc, con1, con0_reg, con1_reg,
 		dp_intf->driver_data->video_clock_cfg->compatible);
-		if (clk_apmixed_base == NULL) {
-			node = of_find_compatible_node(NULL, NULL,
-				dp_intf->driver_data->video_clock_cfg->compatible);
-			if (!node) {
-				DPTXERR("dp_intf [CLK_APMIXED] find node failed\n");
-				return;
-			}
-			clk_apmixed_base = of_iomap(node, 0);
-			if (clk_apmixed_base == NULL) {
-				DPTXERR("dp_intf [CLK_APMIXED] io map failed\n");
-				return;
-			}
+		if (mtk_dp_intf_map_apmixed(dp_intf)) {
+			DPTXERR("dp_intf [CLK_APMIXED] not available\n");
+			return;
 		}
-		DPTXMSG("clk_apmixed_base clk_apmixed_base 0x%lx!!!,res %d\n",
+		DPTXDBG("clk_apmixed_base 0x%lx, res %d\n",
 			(unsigned long)clk_apmixed_base, dp_intf->res);
 		DISP_REG_SET(NULL, clk_apmixed_base + con1_reg, con1);
 
@@ -1850,7 +1871,6 @@ static int mtk_dp_intf_probe(struct platform_device *pdev)
 	const struct of_device_id *of_id;
 	struct resource *mem;
 	int ret;
-	struct device_node *node;
 
 	DPTXMSG("%s+\n", __func__);
 	dp_intf = devm_kzalloc(dev, sizeof(*dp_intf), GFP_KERNEL);
@@ -1890,18 +1910,8 @@ static int mtk_dp_intf_probe(struct platform_device *pdev)
 		return ret;
 	}
 
-	if (clk_apmixed_base == NULL) {
-		node = of_find_compatible_node(NULL, NULL,
-			dp_intf->driver_data->video_clock_cfg->compatible);
-		if (!node)
-			DPTXERR("[CLK_APMIXED] find node failed\n");
-		clk_apmixed_base = of_iomap(node, 0);
-		if (clk_apmixed_base == NULL)
-			DPTXERR("[CLK_APMIXED] io map failed\n");
-
-		DPTXERR("clk_apmixed_base clk_apmixed_base 0x%lx!!!\n",
-			(unsigned long)clk_apmixed_base);
-	}
+	if (mtk_dp_intf_map_apmixed(dp_intf))
+		DPTXDBG("apmixed base is not available during probe\n");
 
 	if (dp_intf->driver_data->get_pll_clk)
 		dp_intf->driver_data->get_pll_clk(dp_intf);
