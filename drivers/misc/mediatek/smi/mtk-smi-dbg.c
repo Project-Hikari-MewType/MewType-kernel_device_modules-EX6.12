@@ -1490,7 +1490,7 @@ static int mtk_smi_dbg_probe(struct platform_device *dbg_pdev)
 	if (smmu_v3_enabled() && !of_property_read_bool(dev->of_node, "hwccf-support"))
 		mtk_smmu_set_pm_ops(MM_SMMU, &mtk_smi_pm_ops);
 	else
-		dev_notice(dev, "smmu not support or hwccf support\n");
+		dev_dbg(dev, "smmu not support or hwccf support\n");
 #endif
 
 	of_property_read_u64_index(dev->of_node, "smi-mminfra-skip-rpm", 0,
