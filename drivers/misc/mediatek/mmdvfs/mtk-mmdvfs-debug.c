@@ -1038,7 +1038,7 @@ static int mmdvfs_debug_parse_ver1(void)
 
 	ret = of_property_read_u32(g_mmdvfs->dev->of_node, "force-step0", &g_mmdvfs->force_step0);
 	if (ret) {
-		MMDVFS_DBG("force_step0:%u failed:%d", g_mmdvfs->force_step0, ret);
+		pr_debug("force_step0:%u failed:%d\n", g_mmdvfs->force_step0, ret);
 		return ret;
 	}
 
@@ -1056,7 +1056,7 @@ static int mmdvfs_debug_parse_ver1(void)
 	ret = of_property_read_u32(
 		g_mmdvfs->dev->of_node, "release-step0", &g_mmdvfs->release_step0);
 	if (ret)
-		MMDVFS_DBG("release_step0:%u failed:%d", g_mmdvfs->release_step0, ret);
+		pr_debug("release_step0:%u failed:%d\n", g_mmdvfs->release_step0, ret);
 
 	return ret;
 }
@@ -1073,7 +1073,7 @@ static int mmdvfs_debug_parse_ver3(void)
 	/* user & power id mapping */
 	mmdvfs_clk_node = of_parse_phandle(g_mmdvfs->dev->of_node, "mediatek,mmdvfs-clk", 0);
 	if (!mmdvfs_clk_node) {
-		MMDVFS_DBG("find mmdvfs_clk node failed");
+		pr_debug("find mmdvfs_clk node failed\n");
 		return 0;
 	}
 
