@@ -1224,7 +1224,7 @@ static int low_battery_thd_setting(struct platform_device *pdev, struct lbat_thl
 	int ret = 0, intr_num = 0;
 	int num, i, volt_size, thl_level_size;
 	u32 *volt_thd;
-	struct device_node *gauge_np = pdev->dev.parent->of_node;
+	struct device_node *gauge_np;
 
 	num = of_property_count_u32_elems(np, "temperature-stage-threshold");
 	if (num < 0)
@@ -1245,16 +1245,21 @@ static int low_battery_thd_setting(struct platform_device *pdev, struct lbat_thl
 		}
 	}
 
-	gauge_np = of_find_node_by_name(gauge_np, "mtk-gauge");
+	gauge_np = of_parse_phandle(np, "gauge", 0);
 	if (!gauge_np)
-		pr_notice("[%s] get mtk-gauge node fail\n", __func__);
-	else {
+		gauge_np = of_find_node_by_name(NULL, "mtk-gauge");
+	if (!gauge_np) {
+		dev_dbg(&pdev->dev, "[%s] no gauge node, use battery type 0\n",
+			__func__);
+	} else {
 		ret = of_property_read_u32(gauge_np, "bat_type", &priv->bat_type);
 		if (ret || priv->bat_type >= 10) {
 			priv->bat_type = 0;
-			dev_notice(&pdev->dev, "[%s] get bat_type fail, ret=%d bat_type=%d\n", __func__, ret,
-				priv->bat_type);
+			dev_dbg(&pdev->dev,
+				"[%s] bat_type not set, use battery type 0 (ret=%d)\n",
+				__func__, ret);
 		}
+		of_node_put(gauge_np);
 	}
 
 	ret = snprintf(str, THD_VOLTS_LENGTH, "bat%d-aging-threshold", priv->bat_type);
@@ -1262,8 +1267,12 @@ static int low_battery_thd_setting(struct platform_device *pdev, struct lbat_thl
 		pr_info("%s:%d: snprintf error %d\n", __func__, __LINE__, ret);
 
 	num = of_property_count_u32_elems(np, str);
-	if (num < 0 || num > 10) {
-		pr_info("error aging-threshold num %d, set to 0\n", num);
+	if (num < 0) {
+		dev_dbg(&pdev->dev, "no %s, disable aging throttling\n", str);
+		num = 0;
+	} else if (num > 10) {
+		dev_notice(&pdev->dev, "invalid %s entries %d, disable aging throttling\n",
+			str, num);
 		num = 0;
 	}
 	priv->aging_max_stage = num;
@@ -1275,25 +1284,32 @@ static int low_battery_thd_setting(struct platform_device *pdev, struct lbat_thl
 
 		ret = of_property_read_u32_array(np, str, priv->aging_thd, num);
 		if (ret) {
-			pr_notice("get %s error %d, set aging_max_stage=0\n", str, ret);
+			dev_dbg(&pdev->dev, "get %s error %d, set aging_max_stage=0\n",
+				str, ret);
 			priv->aging_max_stage = 0;
-		}
+		} else {
+			priv->aging_volts = devm_kmalloc_array(&pdev->dev,
+				priv->aging_max_stage * (priv->temp_max_stage + 1),
+				sizeof(u32), GFP_KERNEL);
+			if (!priv->aging_volts)
+				return -ENOMEM;
 
-		priv->aging_volts = devm_kmalloc_array(&pdev->dev, priv->aging_max_stage * (priv->temp_max_stage + 1),
-			sizeof(u32), GFP_KERNEL);
-		if (!priv->aging_volts)
-			return -ENOMEM;
+			for (i = 0; i <= priv->temp_max_stage; i++) {
+				ret = snprintf(str, THD_VOLTS_LENGTH,
+					"bat%d-aging-volts-t%d", priv->bat_type, i);
+				if (ret < 0)
+					pr_info("%s:%d: snprintf error %d\n",
+						__func__, __LINE__, ret);
 
-		for (i = 0; i <= priv->temp_max_stage; i++) {
-			ret = snprintf(str, THD_VOLTS_LENGTH, "bat%d-aging-volts-t%d", priv->bat_type, i);
-			if (ret < 0)
-				pr_info("%s:%d: snprintf error %d\n", __func__, __LINE__, ret);
-
-			ret = of_property_read_u32_array(np, str, &priv->aging_volts[priv->aging_max_stage*i], num);
-			if (ret) {
-				pr_notice("get %s error %d, set aging_max_stage=0\n", str, ret);
-				priv->aging_max_stage = 0;
-				break;
+				ret = of_property_read_u32_array(np, str,
+					&priv->aging_volts[priv->aging_max_stage * i], num);
+				if (ret) {
+					dev_dbg(&pdev->dev,
+						"get %s error %d, set aging_max_stage=0\n",
+						str, ret);
+					priv->aging_max_stage = 0;
+					break;
+				}
 			}
 		}
 	}
@@ -1445,8 +1461,7 @@ static int low_battery_throttling_probe(struct platform_device *pdev)
 
 	ret = of_property_read_u32(np, "lbat-legacy-proj", &lbat_legacy_proj);
 	if (ret) {
-		dev_notice(&pdev->dev,
-			"[%s] failed to get lbat_legacy_proj ret=%d\n", __func__, ret);
+		dev_dbg(&pdev->dev, "[%s] no lbat-legacy-proj, use 0\n", __func__);
 		lbat_legacy_proj = 0;
 	}
 	g_lbat_legacy_proj = lbat_legacy_proj;
