@@ -2646,8 +2646,8 @@ static int mtk_disp_wdma_bind(struct device *dev, struct device *master,
 		if (!IS_ERR(priv->ddp_comp.qos_req))
 			DDPMSG("%s,%s create success, dev:%s\n", __func__, buf, dev_name(dev));
 		else
-			DDPMSG("%s,%d, comp:%u failed to create qos_req, name:%s\n",
-				__func__, __LINE__, priv->ddp_comp.id, buf);
+			dev_dbg(dev, "%s failed to get optional qos_req %s: %ld\n",
+				__func__, buf, PTR_ERR(priv->ddp_comp.qos_req));
 
 		mtk_disp_pmqos_get_icc_path_name(buf, sizeof(buf),
 				&priv->ddp_comp, "hrt_qos");
@@ -2655,8 +2655,8 @@ static int mtk_disp_wdma_bind(struct device *dev, struct device *master,
 		if (!IS_ERR(priv->ddp_comp.hrt_qos_req))
 			DDPMSG("%s,%s create success, dev:%s\n", __func__, buf, dev_name(dev));
 		else
-			DDPMSG("%s,%d comp:%u failed to create hrt_qos_req, name:%s\n",
-				__func__, __LINE__, priv->ddp_comp.id, buf);
+			dev_dbg(dev, "%s failed to get optional hrt_qos_req %s: %ld\n",
+				__func__, buf, PTR_ERR(priv->ddp_comp.hrt_qos_req));
 	}
 	return 0;
 }
