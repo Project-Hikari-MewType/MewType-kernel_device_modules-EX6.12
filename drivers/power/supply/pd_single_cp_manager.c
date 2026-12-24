@@ -253,7 +253,7 @@ static bool pdm_check_cp_dev(struct usbpd_pm *pdpm)
 		pdpm->master_dev = get_charger_by_name("cp_master");
 
 	if (!pdpm->master_dev) {
-		pdm_err("failed to get master_dev\n");
+		pdm_dbg("cp_master not ready\n");
 		return false;
 	}
 
@@ -261,17 +261,12 @@ static bool pdm_check_cp_dev(struct usbpd_pm *pdpm)
 		pdpm->charger_dev = get_charger_by_name("primary_chg");
 
 	if (!pdpm->charger_dev) {
-		pdm_err("failed to get charger_dev\n");
+		pdm_dbg("primary_chg not ready\n");
 		return false;
 	}
 
 	if (!pdpm->load_switch_dev)
 		pdpm->load_switch_dev = get_charger_by_name("load_switch");
-
-	if (!pdpm->load_switch_dev) {
-		pdm_err("failed to get master_dev\n");
-		// return false;
-	}
 
 	return true;
 }
@@ -282,17 +277,21 @@ static bool pdm_check_psy(struct usbpd_pm *pdpm)
 		pdpm->usb_psy = power_supply_get_by_name("usb");
 
 	if (!pdpm->usb_psy) {
-		pdm_err("failed to get usb_psy\n");
+		pdm_dbg("usb psy not ready\n");
 		return false;
-	} else {
-		pinfo = (struct mtk_charger *)power_supply_get_drvdata(pdpm->usb_psy);
+	}
+
+	pinfo = (struct mtk_charger *)power_supply_get_drvdata(pdpm->usb_psy);
+	if (!pinfo) {
+		pdm_dbg("usb charger data not ready\n");
+		return false;
 	}
 
 	if (!pdpm->bms_psy)
 		pdpm->bms_psy = power_supply_get_by_name("bms");
 
 	if (!pdpm->bms_psy) {
-		pdm_err("failed to get bms_psy\n");
+		pdm_dbg("bms psy not ready\n");
 		return false;
 	}
 
@@ -300,8 +299,8 @@ static bool pdm_check_psy(struct usbpd_pm *pdpm)
 		pdpm->batt_psy = power_supply_get_by_name("battery");
 
 	if (!pdpm->batt_psy) {
-		pdm_err("failed to get batt_psy\n");
-		//return false;
+		pdm_dbg("battery psy not ready\n");
+		return false;
 	}
 
 	return true;
@@ -313,7 +312,7 @@ static bool pdm_check_votable(struct usbpd_pm *pdpm)
 		pdpm->fcc_votable = find_votable("CHARGER_FCC");
 
 	if (!pdpm->fcc_votable) {
-		pdm_err("failed to get fcc_votable\n");
+		pdm_dbg("fcc votable not ready\n");
 		return false;
 	}
 
@@ -321,7 +320,7 @@ static bool pdm_check_votable(struct usbpd_pm *pdpm)
 		pdpm->fv_votable = find_votable("CHARGER_FV");
 
 	if (!pdpm->fv_votable) {
-		pdm_err("failed to get fv_votable\n");
+		pdm_dbg("fv votable not ready\n");
 		return false;
 	}
 
@@ -329,7 +328,7 @@ static bool pdm_check_votable(struct usbpd_pm *pdpm)
 		pdpm->icl_votable = find_votable("CHARGER_ICL");
 
 	if (!pdpm->icl_votable) {
-		pdm_err("failed to get icl_votable\n");
+		pdm_dbg("icl votable not ready\n");
 		return false;
 	}
 
@@ -337,7 +336,7 @@ static bool pdm_check_votable(struct usbpd_pm *pdpm)
 		pdpm->iterm_votable = find_votable("CHARGER_ITERM");
 
 	if (!pdpm->iterm_votable) {
-		pdm_err("failed to get iterm_votable\n");
+		pdm_dbg("iterm votable not ready\n");
 		return false;
 	}
 	return true;
@@ -368,12 +367,18 @@ static bool pdm_evaluate_src_caps(struct usbpd_pm *pdpm)
   	usb_get_property(USB_PROP_CHARGE_FULL, &temp);
   	pdpm->charge_full = temp;
 
-	if(!pdpm->batt_psy)
-	{
-		mca_log_err("bat_psy is NULL，reset batt_psy\n");
+	if (!pdpm->batt_psy) {
 		pdpm->batt_psy = power_supply_get_by_name("battery");
+		if (!pdpm->batt_psy) {
+			mca_log_err("battery psy is not ready\n");
+			return false;
+		}
 	}
 	bm = (struct mtk_battery_manager *)power_supply_get_drvdata(pdpm->batt_psy);
+	if (!bm || !bm->gm1) {
+		mca_log_err("battery manager is not ready\n");
+		return false;
+	}
 	battery_drvdata = bm->gm1;
 	mca_log_err("hifi_connected=%d\n", battery_drvdata->hifi_connected);
 
@@ -1994,9 +1999,6 @@ static int pd_policy_parse_dt(struct usbpd_pm *pdpm)
 		pdm_err("failed to parse vbus_control_gpio\n");
 
 	pdpm->lsw_control_gpio = of_get_named_gpio(node, "lsw_control_gpio", 0);
-	if (!gpio_is_valid(pdpm->lsw_control_gpio)) {
-		pdm_err("failed to parse lsw_control_gpio\n");
-	}
 	pdm_info("parse config, FV = %d, FV_FFC = %d, FCC = [%d %d %d], MAX_VBUS = %d, MAX_IBUS = %d, CV = [%d %d %d], ENTRY = [%d %d %d %d %d], PDO_GAP = [%d %d %d]\n",
 			pdpm->dts_config.fv, pdpm->dts_config.fv_ffc, pdpm->dts_config.max_fcc, pdpm->dts_config.fcc_low_hyst, pdpm->dts_config.fcc_high_hyst,
 			pdpm->dts_config.max_vbus, pdpm->dts_config.max_ibus, pdpm->dts_config.cv_vbat, pdpm->dts_config.cv_vbat_ffc, pdpm->dts_config.cv_ibat,
@@ -2045,7 +2047,7 @@ static int pdm_probe(struct platform_device *pdev)
 	of_id = of_match_device(pdm_of_match, &pdev->dev);
 	pdev->id_entry = of_id->data;
 
-	pdpm = kzalloc(sizeof(struct usbpd_pm), GFP_KERNEL);
+	pdpm = devm_kzalloc(dev, sizeof(struct usbpd_pm), GFP_KERNEL);
 	if (!pdpm)
 		return -ENOMEM;
 
@@ -2060,29 +2062,29 @@ static int pdm_probe(struct platform_device *pdev)
 	pdpm->bypass_auth_m = false;
 	pdpm->init_vbus_times = 0;
 	spin_lock_init(&pdpm->psy_change_lock);
-	platform_set_drvdata(pdev, pdpm);
 
 	ret = pd_policy_parse_dt(pdpm);
 	if (ret < 0) {
-		pdm_err("success use pd_single_cp_manager\n");
 		pdm_err("failed to parse DTS\n");
 		return ret;
 	}
 
 	if (!pdm_check_cp_dev(pdpm)) {
-		pdm_err("failed to check charger device\n");
-		return -ENODEV;
+		dev_dbg(dev, "charger devices not ready, defer probe\n");
+		return -EPROBE_DEFER;
 	}
 
 	if (!pdm_check_psy(pdpm)) {
-		pdm_err("failed to check psy\n");
-		return -ENODEV;
+		dev_dbg(dev, "power supplies not ready, defer probe\n");
+		return -EPROBE_DEFER;
 	}
 
 	if (!pdm_check_votable(pdpm)) {
-		pdm_err("failed to check votable\n");
-		return -ENODEV;
+		dev_dbg(dev, "votables not ready, defer probe\n");
+		return -EPROBE_DEFER;
 	}
+
+	platform_set_drvdata(pdev, pdpm);
 
 	if (gpio_is_valid(pdpm->vbus_control_gpio)) {
 		gpio_direction_output(pdpm->vbus_control_gpio, 0);
