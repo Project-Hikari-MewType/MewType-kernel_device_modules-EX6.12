@@ -3651,8 +3651,9 @@ static int mt6379_charger_init_irq(struct mt6379_charger_data *cdata)
 	}
 
 	for (i = 0; i < ARRAY_SIZE(mt6379_charger_irqs); i++) {
-		ret = platform_get_irq_byname(to_platform_device(cdata->dev),
-					      mt6379_charger_irqs[i].name);
+		ret = platform_get_irq_byname_optional(
+				to_platform_device(cdata->dev),
+				mt6379_charger_irqs[i].name);
 		if (ret < 0) /* not declare in dts file */
 			continue;
 

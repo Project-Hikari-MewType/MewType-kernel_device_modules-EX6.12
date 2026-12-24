@@ -11422,9 +11422,13 @@ static int mtk_disp_oddmr_probe(struct platform_device *pdev)
 		comp_id == DDP_COMPONENT_ODDMR1) {
 		int irq_num;
 
-		irq_num = platform_get_irq(pdev, 0);
-		if (irq_num < 0)
-			dev_err(&pdev->dev, "failed to request oddmr irq resource\n");
+		irq_num = platform_get_irq_optional(pdev, 0);
+		if (irq_num == -EPROBE_DEFER) {
+			ret = irq_num;
+			goto err;
+		} else if (irq_num < 0)
+			dev_info(&pdev->dev, "Optional oddmr irq not found: %d\n",
+				 irq_num);
 		else {
 			irq_set_status_flags(irq_num, IRQ_TYPE_LEVEL_HIGH);
 			ret = devm_request_irq(

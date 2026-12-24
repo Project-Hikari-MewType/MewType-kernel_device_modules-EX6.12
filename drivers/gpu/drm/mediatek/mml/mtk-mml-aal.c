@@ -2591,10 +2591,13 @@ static int probe(struct platform_device *pdev)
 	priv->comp.debug_ops = &aal_debug_ops;
 
 	if (aal_get_rb_mode(priv) == RB_EOF_MODE) {
-		irq = platform_get_irq(pdev, 0);
-		if (irq < 0)
-			dev_info(dev, "Failed to get AAL irq: %d\n", irq);
-		else {
+		irq = platform_get_irq_optional(pdev, 0);
+		if (irq == -EPROBE_DEFER) {
+			priv->irq = irq;
+			return irq;
+		} else if (irq < 0) {
+			dev_info(dev, "Optional AAL irq not found: %d\n", irq);
+		} else {
 			ret = devm_request_irq(dev, irq, mml_aal_irq_handler,
 				IRQF_TRIGGER_NONE | IRQF_SHARED, dev_name(dev), priv);
 			if (ret)
