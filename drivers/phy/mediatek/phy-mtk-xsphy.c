@@ -3095,7 +3095,8 @@ static int mtk_xsphy_probe(struct platform_device *pdev)
 	for (i = 0; i < xsphy->num_rptr; i++) {
 		xsphy->repeater[i] = devm_of_phy_get_by_index(dev, np, i);
 		if (IS_ERR(xsphy->repeater[i]))
-			dev_info(dev, "failed to get repeater-%d\n", i);
+			dev_dbg(dev, "failed to get repeater-%d: %ld\n", i,
+				PTR_ERR(xsphy->repeater[i]));
 	}
 
 	platform_set_drvdata(pdev, xsphy);
@@ -3197,7 +3198,7 @@ static int mtk_xsphy_probe(struct platform_device *pdev)
 		/* Get optional property ippc address */
 		retval = of_address_to_resource(child_np, 1, &res);
 		if (retval) {
-			dev_info(dev, "failed to get ippc resource(id-%d)\n",
+			dev_dbg(dev, "optional ippc resource not present (id-%d)\n",
 				port);
 		} else {
 			inst->ippc_base = devm_ioremap(dev, res.start,
