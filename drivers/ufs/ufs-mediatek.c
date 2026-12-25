@@ -1272,7 +1272,7 @@ static int _ufshcd_populate_vreg(struct device *dev, const char *name,
 
 	(void)snprintf(prop_name, MAX_VCC_NAME, "%s-supply", name);
 	if (!of_parse_phandle(np, prop_name, 0)) {
-		dev_info(dev, "%s: Unable to find %s regulator, assuming enabled\n",
+		dev_dbg(dev, "%s: no %s regulator, assuming always-on\n",
 				__func__, prop_name);
 		goto out;
 	}
@@ -1287,7 +1287,8 @@ static int _ufshcd_populate_vreg(struct device *dev, const char *name,
 
 	snprintf(prop_name, MAX_VCC_NAME, "%s-max-microamp", name);
 	if (of_property_read_u32(np, prop_name, &vreg->max_uA)) {
-		dev_info(dev, "%s: unable to find %s\n", __func__, prop_name);
+		dev_dbg(dev, "%s: optional %s not specified\n",
+			__func__, prop_name);
 		vreg->max_uA = 0;
 	}
 out:
