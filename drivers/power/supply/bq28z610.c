@@ -1101,7 +1101,8 @@ static unsigned int get_delta_soh(struct bq_fg_chip *bq, bool log)
 
 	if (!bq->term_vol || !bq->initial_termv || !bq->soh_comp_array) {
 		if (log)
-			fg_err("%s not support soh compsation\n", bq->log_tag);
+			fg_dbg("%s soh compensation not configured\n",
+			       bq->log_tag);
 		return 0;
 	}
 
@@ -1124,7 +1125,8 @@ static unsigned int get_delta_soh(struct bq_fg_chip *bq, bool log)
 	if (delta_soh > 20)
 		delta_soh = 20;
 	if (log)
-		fg_err("%s %s:%d,%d\n", bq->log_tag, __func__, delta_termv, delta_soh);
+		fg_dbg("%s %s:%d,%d\n", bq->log_tag, __func__, delta_termv,
+		       delta_soh);
 
 	return delta_soh;
 }
@@ -1151,7 +1153,7 @@ static int fg_compensated_soh(struct bq_fg_chip *bq, u16 soh, bool log)
 	result = min_t(int, soh, 100);
 
 	if (log)
-		fg_err("%s soh=%d,%d\n", bq->log_tag, result, delta_soh);
+		fg_dbg("%s soh=%d,%d\n", bq->log_tag, result, delta_soh);
 	return result;
 }
 
