@@ -3674,22 +3674,22 @@ static int disp_aal_probe(struct platform_device *pdev)
 
 	if (of_property_read_u32(dev->of_node, "mtk-aal-support",
 		&priv->primary_data->aal_fo->mtk_aal_support)) {
-		AALERR("comp_id: %d, mtk_aal_support = %d\n",
-			comp_id, priv->primary_data->aal_fo->mtk_aal_support);
+		DDPDBG("comp_id: %d, mtk_aal_support not present, default 0\n",
+		       comp_id);
 		priv->primary_data->aal_fo->mtk_aal_support = 0;
 	}
 
 	if (of_property_read_u32(dev->of_node, "mtk-cabc-no-support",
 		&priv->primary_data->aal_fo->mtk_cabc_no_support)) {
-		AALERR("comp_id: %d, mtk-cabc-no-support = %d\n",
-			comp_id, priv->primary_data->aal_fo->mtk_cabc_no_support);
+		DDPDBG("comp_id: %d, mtk-cabc-no-support not present, default 0\n",
+		       comp_id);
 		priv->primary_data->aal_fo->mtk_cabc_no_support = 0;
 	}
 
 	if (of_property_read_u32(dev->of_node, "mtk-dre30-support",
 		&priv->primary_data->aal_fo->mtk_dre30_support)) {
-		AALERR("comp_id: %d, mtk_dre30_support = %d\n",
-				comp_id, priv->primary_data->aal_fo->mtk_dre30_support);
+		DDPDBG("comp_id: %d, mtk_dre30_support not present, default 0\n",
+		       comp_id);
 		priv->primary_data->aal_fo->mtk_dre30_support = 0;
 	} else {
 		if (priv->primary_data->aal_fo->mtk_dre30_support) {
