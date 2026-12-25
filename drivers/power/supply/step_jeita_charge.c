@@ -1994,7 +1994,7 @@ static void check_charge_data(struct mtk_charger *info)
 	if (!info->cp_master) {
 		info->cp_master = get_charger_by_name("cp_master");
 		if (!info->cp_master)
-			chr_err("failed to get master cp charger\n");
+			chr_debug("failed to get master cp charger\n");
 	}
 
 	if (!info->cp_slave)
