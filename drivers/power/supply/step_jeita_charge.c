@@ -1955,8 +1955,10 @@ static void check_charge_data(struct mtk_charger *info)
 
 	if (!info->bms_psy) {
 		info->bms_psy = power_supply_get_by_name("bms");
-		chr_err("failed to get bms_psy\n");
-		return;
+		if (!info->bms_psy) {
+			chr_err("failed to get bms_psy\n");
+			return;
+		}
 	}
 
 	if (!info->battery_psy) {
@@ -1969,15 +1971,19 @@ static void check_charge_data(struct mtk_charger *info)
 
 	if (!info->usb_psy) {
 		info->usb_psy = power_supply_get_by_name("usb");
-		chr_err("failed to get usb_psy\n");
-		return;
+		if (!info->usb_psy) {
+			chr_err("failed to get usb_psy\n");
+			return;
+		}
 	}
 
-	if(info->battery_psy){
+	if (info->battery_psy) {
 		bm = power_supply_get_drvdata(info->battery_psy);
-		battery_drvdata = bm->gm1;
-		info->smart_chg = battery_drvdata->smart_chg;
-		chr_err("[XMCHG_MONITOR] set mtk_charger smart_chg done!\n");
+		if (bm && bm->gm1) {
+			battery_drvdata = bm->gm1;
+			info->smart_chg = battery_drvdata->smart_chg;
+			chr_debug("[XMCHG_MONITOR] smart_chg updated\n");
+		}
 	}
 
 	if (!info->cp_master) {
@@ -4160,9 +4166,12 @@ int step_jeita_init(struct mtk_charger *info, struct device *dev)
 		return ret;
 	}
 
-	info->vbus_contral = devm_regulator_get(dev, "vbus_control");
-	if (IS_ERR(info->vbus_contral))
-		chr_err("failed to get vbus contral\n");
+	info->vbus_contral = devm_regulator_get_optional(dev, "vbus_control");
+	if (IS_ERR(info->vbus_contral)) {
+		chr_debug("vbus_control regulator unavailable: %ld\n",
+			  PTR_ERR(info->vbus_contral));
+		info->vbus_contral = NULL;
+	}
 
 	info->mt6368_moscon1_control = of_property_read_bool(np, "mt6368_moscon1_control");
 	if (info->mt6368_moscon1_control)
