@@ -400,7 +400,8 @@ static int pd_tcp_notifier_call(struct notifier_block *nb,
 				pd_state_svid = (noti->pd_state.connected << 16);
 				usb_set_property(USB_PROP_TYPEC_PD_STATE_SVID, pd_state_svid);
 				usb_set_property(USB_PROP_TYPEC_PD_PID_BCD, 0);
-				mca_log_err("inquire pd partner inform fail(%d)\n", pd_state_svid);
+				mca_log_debug("pd partner inform not ready (state=%d, ret=%d)\n",
+					      noti->pd_state.connected, ret);
 				break;
 			}
 			rpmd->partner_identity[idx].id_header = partner_vdos[0];
