@@ -135,6 +135,7 @@ enum sc858x_error_stata {
 struct flag_bit {
     int notify;
     int mask;
+    bool fault;
     char *name;
 };
 
@@ -146,37 +147,37 @@ struct intr_flag {
 
 static struct intr_flag cp_intr_flag[] = {
     { .reg = 0x01, .len = 1, .bit = {
-        {.mask = BIT(5), .name = "vbat ovp flag", .notify = SC858X_NOTIFY_VBATOVP},
+        {.mask = BIT(5), .name = "vbat ovp flag", .notify = SC858X_NOTIFY_VBATOVP, .fault = true},
         },
     },
     { .reg = 0x03, .len = 1, .bit = {
-        {.mask = BIT(5), .name = "vusb ovp flag", .notify = SC858X_NOTIFY_VBUSOVP},
+        {.mask = BIT(5), .name = "vusb ovp flag", .notify = SC858X_NOTIFY_VBUSOVP, .fault = true},
         },
     },
     { .reg = 0x04, .len = 1, .bit = {
-        {.mask = BIT(5), .name = "vwpc ovp flag", .notify = SC858X_NOTIFY_VBUSOVP},
+        {.mask = BIT(5), .name = "vwpc ovp flag", .notify = SC858X_NOTIFY_VBUSOVP, .fault = true},
         },
     },
     { .reg = 0x06, .len = 1, .bit = {
-        {.mask = BIT(5), .name = "ibus ocp flag", .notify = SC858X_NOTIFY_IBUSOCP},
+        {.mask = BIT(5), .name = "ibus ocp flag", .notify = SC858X_NOTIFY_IBUSOCP, .fault = true},
         },
     },
     { .reg = 0x07, .len = 2, .bit = {
-        {.mask = BIT(2), .name = "ibus ucp rising flag", .notify = SC858X_NOTIFY_OTHER},
-        {.mask = BIT(0), .name = "ibus ucp falling flag", .notify = SC858X_NOTIFY_OTHER},
+        {.mask = BIT(2), .name = "ibus ucp rising flag", .notify = SC858X_NOTIFY_OTHER, .fault = true},
+        {.mask = BIT(0), .name = "ibus ucp falling flag", .notify = SC858X_NOTIFY_OTHER, .fault = true},
         },
     },
     { .reg = 0x08, .len = 1, .bit = {
-        {.mask = BIT(3), .name = "pmid2out ovp flag", .notify = SC858X_NOTIFY_VBUSOVP},
+        {.mask = BIT(3), .name = "pmid2out ovp flag", .notify = SC858X_NOTIFY_VBUSOVP, .fault = true},
         },
     },
     { .reg = 0x09, .len = 1, .bit = {
-        {.mask = BIT(3), .name = "pmid2out uvp flag", .notify = SC858X_NOTIFY_VBUSOVP},
+        {.mask = BIT(3), .name = "pmid2out uvp flag", .notify = SC858X_NOTIFY_VBUSOVP, .fault = true},
         },
     },
     { .reg = 0x0A, .len = 2, .bit = {
-        {.mask = BIT(7), .name = "por flag", .notify = SC858X_NOTIFY_OTHER},
-        {.mask = BIT(0), .name = "pin diag fail flag", .notify = SC858X_NOTIFY_OTHER},
+        {.mask = BIT(7), .name = "por flag", .notify = SC858X_NOTIFY_OTHER, .fault = true},
+        {.mask = BIT(0), .name = "pin diag fail flag", .notify = SC858X_NOTIFY_OTHER, .fault = true},
         },
     },
     { .reg = 0x11, .len = 7, .bit = {
@@ -190,14 +191,14 @@ static struct intr_flag cp_intr_flag[] = {
         },
     },
     { .reg = 0x13, .len = 8, .bit = {
-        {.mask = BIT(7), .name = "tsbat flt flag", .notify = SC858X_NOTIFY_OTHER},
-        {.mask = BIT(6), .name = "tshut flag flag", .notify = SC858X_NOTIFY_OTHER},
-        {.mask = BIT(5), .name = "ss timeout flag", .notify = SC858X_NOTIFY_OTHER},
-        {.mask = BIT(4), .name = "wd timeout flag", .notify = SC858X_NOTIFY_OTHER},
-        {.mask = BIT(3), .name = "conv ocp flag", .notify = SC858X_NOTIFY_OTHER},
-        {.mask = BIT(2), .name = "ss fail flag", .notify = SC858X_NOTIFY_OTHER},
-        {.mask = BIT(1), .name = "vbus ovp flag", .notify = SC858X_NOTIFY_VBUSOVP},
-        {.mask = BIT(0), .name = "vout ovp flag", .notify = SC858X_NOTIFY_VBUSOVP},
+        {.mask = BIT(7), .name = "tsbat flt flag", .notify = SC858X_NOTIFY_OTHER, .fault = true},
+        {.mask = BIT(6), .name = "tshut flag flag", .notify = SC858X_NOTIFY_OTHER, .fault = true},
+        {.mask = BIT(5), .name = "ss timeout flag", .notify = SC858X_NOTIFY_OTHER, .fault = true},
+        {.mask = BIT(4), .name = "wd timeout flag", .notify = SC858X_NOTIFY_OTHER, .fault = true},
+        {.mask = BIT(3), .name = "conv ocp flag", .notify = SC858X_NOTIFY_OTHER, .fault = true},
+        {.mask = BIT(2), .name = "ss fail flag", .notify = SC858X_NOTIFY_OTHER, .fault = true},
+        {.mask = BIT(1), .name = "vbus ovp flag", .notify = SC858X_NOTIFY_VBUSOVP, .fault = true},
+        {.mask = BIT(0), .name = "vout ovp flag", .notify = SC858X_NOTIFY_VBUSOVP, .fault = true},
         },
     },
 };
@@ -426,7 +427,7 @@ static int sc858x_field_write(struct sc858x_chip *sc,
     
     ret = regmap_field_write(sc->rmap_fields[field_id], val);
     if (ret < 0) {
-        pr_err("%s sc858x read field %d fail: %d\n", sc->log_tag, field_id, ret);
+        pr_err("%s sc858x write field %d fail: %d\n", sc->log_tag, field_id, ret);
     }
     
     return ret;
@@ -529,7 +530,7 @@ static int sc858x_dump_register(struct sc858x_chip *sc)
 		idx += len;
 
 		if (((i + 1) % 8 == 0) || ((i + 1) == reg_num)) {
-			pr_err("%s %s\n", sc->log_tag, buf_tmp);
+			pr_debug("%s %s\n", sc->log_tag, buf_tmp);
 
 			memset(buf_tmp, 0x0, sizeof(buf_tmp));
 
@@ -537,10 +538,15 @@ static int sc858x_dump_register(struct sc858x_chip *sc)
 			idx = 0;
 		}
 	}
-     if((data[10] & 0x02) == 0)
-	{
-		pr_err("%s cp switching stop, enter abnormal charging judge 0x%02x 0x%02x\n", sc->log_tag, data[10], data[10] & 0x02);
-		sc858x_abnormal_charging_judge(sc, data);
+	if ((data[10] & 0x02) == 0) {
+		if (sc->chg_en) {
+			pr_err("%s cp switching stop while charging, enter abnormal charging judge 0x%02x 0x%02x\n",
+			       sc->log_tag, data[10], data[10] & 0x02);
+			sc858x_abnormal_charging_judge(sc, data);
+		} else {
+			pr_debug("%s cp switching idle, skip abnormal charging judge 0x%02x 0x%02x\n",
+				 sc->log_tag, data[10], data[10] & 0x02);
+		}
 	}
 
 	return 0;
@@ -567,13 +573,13 @@ static int sc858x_check_charge_enabled(struct sc858x_chip *sc, bool *enabled)
 
 static int sc858x_enable_acdrv_manual(struct sc858x_chip *sc, bool enable)
 {
-	pr_err("%s manual=%d\n", sc->log_tag, enable);
+	pr_debug("%s manual=%d\n", sc->log_tag, enable);
 	return sc858x_field_write(sc, ACDRV_MANUAL_EN, !!enable);
 }
 
 static int sc858x_enable_ovpgate(struct sc858x_chip *sc, bool enable)
 {
-	pr_err("%s ovpgate=%d\n", sc->log_tag, enable);
+	pr_debug("%s ovpgate=%d\n", sc->log_tag, enable);
 	return sc858x_field_write(sc, OVPGATE_EN, !!enable);
 }
 
@@ -594,13 +600,13 @@ static int sc858x_get_ovpgate_enable(struct sc858x_chip *sc, bool *enable)
 
 static int sc858x_enable_qb(struct sc858x_chip *sc, bool enable)
 {
-    pr_err("%s qb=%d\n", sc->log_tag, enable);
+    pr_debug("%s qb=%d\n", sc->log_tag, enable);
     return sc858x_field_write(sc, QB_EN, !!enable);
 }
 
 static int sc858x_enable_wpcgate(struct sc858x_chip *sc, bool enable)
 {
-	pr_err("%s wpcgate=%d\n", sc->log_tag, enable);
+	pr_debug("%s wpcgate=%d\n", sc->log_tag, enable);
 	return sc858x_field_write(sc, WPCGATE_EN, !!enable);
 }
 
@@ -699,7 +705,7 @@ static int sc858x_set_busovp_th(struct sc858x_chip *sc, int threshold)
 		val = (threshold - SC858x_BUS_OVP_11MODE_BASE) / SC858x_BUS_OVP_11MODE_LSB;
 	}
 
-	pr_err("%s mode = %d, val=%d,%d", sc->log_tag, sc->op_mode, threshold, val);
+	pr_debug("%s mode = %d, val=%d,%d\n", sc->log_tag, sc->op_mode, threshold, val);
 
 	ret = sc858x_field_write(sc, VBUS_OVP, val);
 	if (ret) {
@@ -722,7 +728,7 @@ static int sc858x_set_busocp_th(struct sc858x_chip *sc, int threshold)
 		threshold = SC858x_BUS_OCP_BASE;
 	val = (threshold - SC858x_BUS_OCP_BASE) / SC858x_BUS_OCP_LSB;
 
-	pr_err("%s val=%d,%d", sc->log_tag, threshold, val);
+	pr_debug("%s val=%d,%d\n", sc->log_tag, threshold, val);
 
 	ret = sc858x_field_write(sc, IBUS_OCP, val);
 	if (ret) {
@@ -748,11 +754,11 @@ static int sc858x_set_usbovp_th(struct sc858x_chip *sc, int threshold)
 	    val = (threshold - SC858x_USB_OVP_BASE) / SC858x_USB_OVP_LSB;
     }
 
-    pr_err("%s val=%d,%d", sc->log_tag, threshold, val);
+    pr_debug("%s val=%d,%d\n", sc->log_tag, threshold, val);
 
     ret = sc858x_field_write(sc, VUSB_OVP, val);
     if (ret) {
-	    pr_err("%s failed set IBUS_OCP, ret=%d \n", sc->log_tag, ret);
+	    pr_err("%s failed set USB_OVP, ret=%d \n", sc->log_tag, ret);
     }
 
     return ret;
@@ -769,7 +775,7 @@ static int sc858x_set_vwpcovp_th(struct sc858x_chip *sc, int threshold)
 	    val = (threshold - SC858x_USB_OVP_BASE) / SC858x_USB_OVP_LSB;
     }
 
-	pr_err("%s val=%d,%d", sc->log_tag, threshold, val);
+	pr_debug("%s val=%d,%d\n", sc->log_tag, threshold, val);
 
 	ret = sc858x_field_write(sc, VWPC_OVP, val);
 	if (ret) {
@@ -881,7 +887,7 @@ static int sc858x_psy_register(struct sc858x_chip *sc)
         return PTR_ERR(sc->fc2_psy);
     }
 
-    pr_info("%s power supply register successfully\n", sc->psy_desc.name);
+    pr_debug("%s power supply register successfully\n", sc->psy_desc.name);
 
     return 0;
 }
@@ -1071,14 +1077,22 @@ static void sc858x_check_fault_status(struct sc858x_chip *sc)
 
     for (i=0;i < ARRAY_SIZE(cp_intr_flag);i++) {
         ret = regmap_read(sc->regmap, cp_intr_flag[i].reg, &flag);
+        if (ret)
+            continue;
         for (j=0; j <  cp_intr_flag[i].len; j++) {
             if (flag & cp_intr_flag[i].bit[j].mask) {
                 sc->fault_type |= BIT(cp_intr_flag[i].bit[j].notify);
-                sc858x_get_adc_data(sc, ADC_VBUS, &vbus);
-                sc858x_get_adc_data(sc, ADC_IBUS, &ibus);
-                sc858x_get_adc_data(sc, ADC_VBAT, &vbat);
-                sc858x_get_adc_data(sc, ADC_IBAT, &ibat);
-                dev_err(sc->dev,"trigger :%s, vbus=%d, ibus=%d, vbat=%d, ibat=%d\n",cp_intr_flag[i].bit[j].name, vbus, ibus, vbat, ibat);
+                if (cp_intr_flag[i].bit[j].fault) {
+                    sc858x_get_adc_data(sc, ADC_VBUS, &vbus);
+                    sc858x_get_adc_data(sc, ADC_IBUS, &ibus);
+                    sc858x_get_adc_data(sc, ADC_VBAT, &vbat);
+                    sc858x_get_adc_data(sc, ADC_IBAT, &ibat);
+                    dev_err(sc->dev,"trigger :%s, vbus=%d, ibus=%d, vbat=%d, ibat=%d\n",
+                            cp_intr_flag[i].bit[j].name, vbus, ibus, vbat, ibat);
+                } else {
+                    dev_dbg(sc->dev, "status event: %s\n",
+                            cp_intr_flag[i].bit[j].name);
+                }
             }
         }
     }
@@ -1095,16 +1109,24 @@ static int sc858x_check_conv_ocp(struct sc858x_chip *sc)
     bool enable = false;
 
     ret = regmap_read(sc->regmap, SC858X_REG_13, &val);
-    if (!ret)
-        enable = !!(val & SC858X_CONV_OCP_FLAG_MASK);
-
-    dev_err(sc->dev, "sc8581 conv_ocp_flag = %d, 0x13-reg vlaue = 0x%02X", enable, val);
-
-    if (enable) {
-        regmap_write(sc->regmap, SC858X_REG_79, 0x20);
-        ret = regmap_read(sc->regmap, SC858X_REG_79, &val);
-        dev_err(sc->dev, "sc8581 0x79-reg vlaue = 0x%02X", val);
+    if (ret) {
+        dev_err(sc->dev, "failed to read conv_ocp flag: %d\n", ret);
+        return ret;
     }
+    enable = !!(val & SC858X_CONV_OCP_FLAG_MASK);
+
+    if (!enable) {
+        dev_dbg(sc->dev, "sc8581 conv_ocp_flag = 0, 0x13-reg value = 0x%02X\n", val);
+        return 0;
+    }
+
+    dev_err(sc->dev, "sc8581 conv_ocp_flag = 1, 0x13-reg value = 0x%02X\n", val);
+    regmap_write(sc->regmap, SC858X_REG_79, 0x20);
+    ret = regmap_read(sc->regmap, SC858X_REG_79, &val);
+    if (ret)
+        dev_err(sc->dev, "failed to read 0x79 register: %d\n", ret);
+    else
+        dev_err(sc->dev, "sc8581 0x79-reg value = 0x%02X\n", val);
 
     return ret;
 }
@@ -1113,7 +1135,7 @@ static irqreturn_t sc858x_irq_handler(int irq, void *dev_id)
 {
     struct sc858x_chip *sc = dev_id;
 
-    dev_err(sc->dev,"%s INT OCCURED\n", __func__);
+    dev_dbg(sc->dev, "sc858x interrupt\n");
 
     sc858x_check_conv_ocp(sc);
     sc858x_check_fault_status(sc);
@@ -1173,14 +1195,14 @@ static int sc858x_set_key(struct sc858x_chip *sc, bool en)
 
 	for (i = 0; i < 10; i++) {
         regmap_read(sc->regmap, SC858x_REG_76, &val);
-		pr_info("register 0x76 = 0x%x\n", val);
+		pr_debug("register 0x76 = 0x%x\n", val);
 		if ((val & BIT(0)) && en) {
-			pr_info("enter key mode\n");
+			pr_debug("enter key mode\n");
 			break;
 		}
 
 		if (!(val & BIT(0)) && !en) {
-			pr_info("exit key mode\n");
+			pr_debug("exit key mode\n");
 			break;
 		}
 
@@ -1206,7 +1228,7 @@ static int sc858x_set_vout2out_uvp_high(struct sc858x_chip *sc, bool en)
         regmap_write(sc->regmap, SC858x_REG_84, 0x0);
     sc858x_set_key(sc, false);
 
-	pr_info("cp set vout2out uvp high: %d\n", en);
+	pr_debug("cp set vout2out uvp high: %d\n", en);
 
 	return ret;
 }
@@ -1240,13 +1262,15 @@ static int ops_cp_enable_charge(struct charger_device *chg_dev, bool enable)
 	int ret = 0;
 
 	ret = sc858x_enable_charge(sc, enable);
-	if (ret)
+	if (ret) {
 		pr_err("%s failed enable cp charge\n", sc->log_tag);
+		return ret;
+	}
 
 	sc->chg_en = enable;
-	pr_err("%s enable=%d \n", sc->log_tag, enable);
+	pr_debug("%s enable=%d\n", sc->log_tag, enable);
 
-	return ret;
+	return 0;
 }
 
 static int ops_cp_get_charge_enabled(struct charger_device *chg_dev, bool *enable)
@@ -1258,7 +1282,7 @@ static int ops_cp_get_charge_enabled(struct charger_device *chg_dev, bool *enabl
 	if (ret)
 		pr_err("%s failed to get cp charge enable\n", sc->log_tag);
 
-	pr_err("%s enable=%d \n", sc->log_tag, *enable);
+	pr_debug("%s enable=%d\n", sc->log_tag, *enable);
 
 	return ret;
 }
@@ -1287,7 +1311,7 @@ static int ops_cp_get_tdie(struct charger_device *chg_dev, u32 *val)
 	if (ret)
 		pr_err("%s failed to get cp tdie\n", sc->log_tag);
 
-	pr_err("%s tdie=%d\n", sc->log_tag, *val);
+	pr_debug("%s tdie=%d\n", sc->log_tag, *val);
 
 	return ret;
 }
@@ -1346,7 +1370,7 @@ static int ops_cp_get_vbus(struct charger_device *chg_dev, u32 *val)
 	if (ret)
 		pr_err("%s failed to get cp charge vbus\n", sc->log_tag);
 
-	pr_err("%s vbus=%d channel=%d\n", sc->log_tag, *val, channel);
+	pr_debug("%s vbus=%d channel=%d\n", sc->log_tag, *val, channel);
 
 	return ret;
 }
@@ -1361,7 +1385,7 @@ static int ops_cp_get_ibus(struct charger_device *chg_dev, u32 *val)
 	if (ret)
 		pr_err("%s failed to get cp charge ibus\n", sc->log_tag);
 
-	pr_err("%s ibus=%d channel=%d\n", sc->log_tag, *val, channel);
+	pr_debug("%s ibus=%d channel=%d\n", sc->log_tag, *val, channel);
 
 	return ret;
 }
@@ -1374,9 +1398,9 @@ static int ops_cp_get_vbatt(struct charger_device *chg_dev, u32 *val)
 
 	ret = sc858x_get_adc_data(sc, channel, val);
 	if (ret)
-		pr_err("%s failed to get cp charge ibatt\n",sc->log_tag);
+		pr_err("%s failed to get cp charge vbatt\n", sc->log_tag);
 
-	pr_err("%s vbatt=%d channel=%d\n", sc->log_tag, *val, channel);
+	pr_debug("%s vbatt=%d channel=%d\n", sc->log_tag, *val, channel);
 
 	return ret;
 }
@@ -1391,7 +1415,7 @@ static int ops_cp_get_ibatt(struct charger_device *chg_dev, u32 *val)
 	if (ret)
 		pr_err("%s failed to get cp charge ibatt\n", sc->log_tag);
 
-	pr_err("%s ibatt=%d channel=%d\n", sc->log_tag, *val, channel);
+	pr_debug("%s ibatt=%d channel=%d\n", sc->log_tag, *val, channel);
 
 	return ret;
 }
@@ -1407,7 +1431,7 @@ static int ops_cp_set_mode(struct charger_device *chg_dev, int value)
 
 	sc->op_mode = value;
 
-	pr_err("%s set_mode=%d\n", sc->log_tag, value);
+	pr_debug("%s set_mode=%d\n", sc->log_tag, value);
 
 	return ret;
 }
@@ -1419,7 +1443,7 @@ static int sc858x_get_bypass_enable(struct sc858x_chip *sc, bool *enable)
 
 	ret = sc858x_get_operation_mode(sc,  &mode);
 	if (ret < 0) {
-		pr_err("%s failed to read device id\n", sc->log_tag);
+		pr_err("%s failed to read cp mode\n", sc->log_tag);
 		return ret;
 	}
 
@@ -1429,7 +1453,7 @@ static int sc858x_get_bypass_enable(struct sc858x_chip *sc, bool *enable)
 		*enable = false;
 	}
 
-	pr_err("%s op_mode=%d, bypass_mode=%d", sc->log_tag, mode, *enable);
+	pr_debug("%s op_mode=%d, bypass_mode=%d\n", sc->log_tag, mode, *enable);
 
 	return ret;
 }
@@ -1450,7 +1474,7 @@ static int sc858x_init_protection(struct sc858x_chip *sc, int forward_work_mode)
 {
 	int ret = 0;
 
-	pr_err("%s forward_work_mode=%d\n", sc->log_tag, forward_work_mode);
+	pr_debug("%s forward_work_mode=%d\n", sc->log_tag, forward_work_mode);
 	if (forward_work_mode == CP_FORWARD_4_TO_1) {
 		ret = sc858x_set_busovp_th(sc, 22000);
 		ret = sc858x_set_busocp_th(sc, 4650);
@@ -1475,7 +1499,7 @@ static int sc858x_revchg_init_protection(struct sc858x_chip *sc, int revchg_work
 {
 	int ret = 0;
 
-	pr_err("%s revchg_work_mode=%d\n", sc->log_tag, revchg_work_mode);
+	pr_debug("%s revchg_work_mode=%d\n", sc->log_tag, revchg_work_mode);
 
 	if (revchg_work_mode == REVERSE_1_4_CONVERTER_MODE) {
 		if (ret == 0) ret = sc858x_set_busovp_th(sc, 22000);
@@ -1530,12 +1554,16 @@ static int sc858x_set_revchg(struct sc858x_chip *sc, bool enable, int cp_mode_se
 			cp_mode = -1;
 		}
 
-		pr_info("cp mode: %d, ovpgate_enable status: %d\n", cp_mode, ovpgate_enable);
+		pr_debug("cp mode: %d, ovpgate_enable status: %d\n", cp_mode, ovpgate_enable);
 
 		if ((cp_mode != cp_mode_set) || (!ovpgate_enable))
 			return -1;
 	} else {
-		sc858x_enable_charge(sc, false);
+		ret = sc858x_enable_charge(sc, false);
+		if (ret)
+			pr_err("failed to disable cp charge: %d\n", ret);
+		else
+			sc->chg_en = false;
 		sc858x_enable_qb(sc, false);
 		sc858x_set_operation_mode(sc, FORWARD_2_1_CHARGER_MODE);
 
@@ -1551,7 +1579,7 @@ static int sc858x_set_revchg(struct sc858x_chip *sc, bool enable, int cp_mode_se
 			charging_enable = false;
 		}
 
-		pr_info("cp mode: %d, charging_enable: %d\n", cp_mode, charging_enable);
+		pr_debug("cp mode: %d, charging_enable: %d\n", cp_mode, charging_enable);
 
 		if ((cp_mode != FORWARD_2_1_CHARGER_MODE) || charging_enable)
 			return -1;
@@ -1583,7 +1611,7 @@ static int ops_cp_enable_adc(struct charger_device *chg_dev, bool enable)
 	if (ret)
 		pr_err("%s failed to enable cp charge adc\n", sc->log_tag);
 
-	pr_err("%s enable_adc=%d\n", sc->log_tag, enable);
+	pr_debug("%s enable_adc=%d\n", sc->log_tag, enable);
 
 	return ret;
 }
@@ -1615,7 +1643,7 @@ static int ops_enable_acdrv_manual(struct charger_device *chg_dev, bool enable)
 static int ops_cp_get_bypass_support(struct charger_device *chg_dev, bool *enabled)
 {
 	*enabled = 0;
-	pr_err("bypass_support=%d\n", *enabled);
+	pr_debug("bypass_support=%d\n", *enabled);
 
 	return 0;
 }
@@ -1644,7 +1672,7 @@ static int ops_cp_set_pmic_ovp_en(struct charger_device *chg_dev, bool enable)
 			return 0;
 		}
 		gpio_enable_val = gpio_get_value(sc->pmic_ovp_en_gpio);
-		pr_err("pmic ovp gpio val is :%d\n", gpio_enable_val);
+		pr_debug("pmic ovp gpio val is :%d\n", gpio_enable_val);
 		gpio_free(sc->pmic_ovp_en_gpio);
 	}
 
@@ -1687,7 +1715,7 @@ static int sc8561_set_ss_timeout(struct sc858x_chip *sc, int timeout)
     ret = sc858x_field_write(sc, SS_TIMEOUT, val);
     if (ret)    
 		pr_err("%s failed set SS_TIMEOUT, ret=%d \n", sc->log_tag, ret);
-    pr_err("%s: ss_timeout: %d val=%d\n", __func__, timeout, val);
+    pr_debug("%s: ss_timeout: %d val=%d\n", __func__, timeout, val);
 	return ret;
 }
 
@@ -1712,7 +1740,7 @@ static int sc858x_set_pmid2outuvp_th(struct sc858x_chip *sc, int uvp_percent)
 	if (ret)
 		pr_err("%s: failed to set PMID2OUT_UVP, ret=%d\n", sc->log_tag, ret);
 	else
-		pr_info("%s: set PMID2OUT_UVP_TH = -%d‰ (val=%d)\n", __func__, uvp_percent, val);
+		pr_debug("%s: set PMID2OUT_UVP_TH = -%d‰ (val=%d)\n", __func__, uvp_percent, val);
 
 	return ret;
 }
@@ -1745,7 +1773,7 @@ static int ops_cp_set_ibus_ucp_en(struct charger_device *chg_dev, bool enable)
 	else
 		ss_timeout = 0;
 
-	pr_err("%s: ucp_en %d, ss_timeout: %d\n", __func__, enable, ss_timeout);
+	pr_debug("%s: ucp_en %d, ss_timeout: %d\n", __func__, enable, ss_timeout);
 
 	ret = sc8561_set_ss_timeout(sc, ss_timeout);
 	ret |= sc8561_enable_busucp(sc, !enable);
@@ -1939,7 +1967,7 @@ static int sc858x_check_work_mode(struct sc858x_chip *sc, int work_mode)
 		dev_err(sc->dev, "not support work_mode\n");
 		return -EINVAL;
 	}
-	dev_err(sc->dev, "%s: work_mode=%d \n", sc->log_tag, work_mode);
+	dev_info(sc->dev, "%s: work_mode=%d \n", sc->log_tag, work_mode);
 
 	return 0;
 }
@@ -2117,7 +2145,7 @@ static int sc858x_charger_probe(struct i2c_client *client)
     int val = 0;
     int i;
 
-    dev_err(&client->dev, "%s (%s)\n", __func__, SC858X_DRV_VERSION);
+    dev_dbg(&client->dev, "%s (%s)\n", __func__, SC858X_DRV_VERSION);
 
     sc = devm_kzalloc(&client->dev, sizeof(struct sc858x_chip), GFP_KERNEL);
     if (!sc)
@@ -2153,17 +2181,17 @@ static int sc858x_charger_probe(struct i2c_client *client)
         return -ENODEV;
     }
 
-    pr_err("hw charge pump device_id=0x%02x\n", val);
+    dev_info(sc->dev, "hw charge pump device_id=0x%02x\n", val);
     if (val == SY6541_DEVICE_ID) {
         sc->device_id = SY6541_DEVICE_ID;
         return sy6541_probe(client);
     } else if (val == 0x85) {
-        pr_err("charge pump hw sc8585 match!\n");
+        dev_info(sc->dev, "charge pump hw sc8585 match!\n");
     } else if (val == HL7243_DEVICE_ID) {
-        pr_err("charge pump hw hl7243 match!\n");
+        dev_info(sc->dev, "charge pump hw hl7243 match!\n");
         return hl7243_charger_probe(client);
     } else {
-        pr_err("charge pump hw not match!\n");
+        dev_err(sc->dev, "charge pump hw not match!\n");
         return -ENODEV;
     }
 
@@ -2210,7 +2238,7 @@ static int sc858x_charger_probe(struct i2c_client *client)
 
     sc->chip_ok = true;
 
-    dev_err(sc->dev, "sc858x[%s] probe successfully!\n", 
+    dev_info(sc->dev, "sc858x[%s] probe successfully!\n",
             sc->mode == SC858X_STANDALONG ? "standalong" :
             sc->mode == SC858X_MASTER ? "master" : "slave");
 
