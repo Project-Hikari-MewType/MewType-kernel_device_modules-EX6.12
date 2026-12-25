@@ -1234,10 +1234,9 @@ static int fg_set_shutdown_mode(struct bq_fg_chip *bq)
 static bool battery_get_psy(struct bq_fg_chip *bq)
 {
 	bq->batt_psy = power_supply_get_by_name("battery");
-	if (!bq->batt_psy) {
-		mca_log_err("%s failed to get batt_psy", bq->log_tag);
+	if (!bq->batt_psy)
 		return false;
-	}
+
 	return true;
 }
 
@@ -2900,11 +2899,9 @@ static int fg_get_property(struct power_supply *psy, enum power_supply_property 
 				mutex_unlock(&bq->data_lock);
 				bq->tbat = get_median(tbat_temp);
 				tem = bq->tbat;
-				if (!battery_get_psy(bq)) {
-					mca_log_err("%s get capacity failed to get battery psy\n", bq->log_tag);
+				if (!battery_get_psy(bq))
 					break;
-				} else
-					power_supply_get_property(bq->batt_psy, POWER_SUPPLY_PROP_STATUS, &pval);
+				power_supply_get_property(bq->batt_psy, POWER_SUPPLY_PROP_STATUS, &pval);
 				if (pval.intval != POWER_SUPPLY_STATUS_CHARGING) {
 					if(bq->shutdown_delay == true) {
 						val->intval = 1;
@@ -2949,12 +2946,10 @@ static int fg_get_property(struct power_supply *psy, enum power_supply_property 
 		tbat_temp = fg_read_temperature(bq);
 		mutex_unlock(&bq->data_lock);
 		bq->tbat = get_median(tbat_temp);
-		if (!battery_get_psy(bq)) {
-			mca_log_err("%s fg_update failed to get battery psy\n", bq->log_tag);
-		} else {
+		if (battery_get_psy(bq)) {
 			bm = (struct mtk_battery_manager *)power_supply_get_drvdata(bq->batt_psy);
-			gm = bm->gm1;
-			if(gm != NULL){
+			if (bm && bm->gm1) {
+				gm = bm->gm1;
 				if (gm->extreme_cold_chg_flag) {
 					if (bq->tbat > 50)
 						bq->extreme_cold_temp = 60;

@@ -132,10 +132,9 @@ static int fuelgauge_strategy_get_rm(struct strategy_fg *fg);
 static bool battery_get_psy(struct strategy_fg *fg)
 {
 	fg->batt_psy = power_supply_get_by_name("battery");
-	if (!fg->batt_psy) {
-		mca_log_err("%s failed to get batt_psy", fg->log_tag);
+	if (!fg->batt_psy)
 		return false;
-	}
+
 	return true;
 }
 
@@ -515,39 +514,42 @@ static void fg_update_status(struct strategy_fg *fg)
 	mca_log_err("fg_update rsoc=%d, raw_soc=%d, vbat=%d, cycle_count=%d\n", fg->rsoc, fg->raw_soc, fg->vbat, fg->cycle_count);
 
 	if (!battery_get_psy(fg)) {
-		mca_log_err("fg_update failed to get battery psy\n");
 		fg->ui_soc = fg->rsoc;
 		return;
-	} else {
-		bm = (struct mtk_battery_manager *)power_supply_get_drvdata(fg->batt_psy);
-		gm = bm->gm1;
-		time_now = ktime_get();
-		if (probe_time != -1 && (time_now - probe_time < 10000 )) {
-			fg->ui_soc = fg->rsoc;
-			goto out;
-		}
-		fg->ui_soc = bq_battery_soc_smooth_tracking_new(fg, fg->raw_soc, fg->rsoc, fg->ibat);
-		if(last_soc == -1)
-			last_soc = fg->ui_soc;
-		if((gm->night_charging || gm->smart_chg[SMART_CHG_ENDURANCE_PRO].en_ret) && fg->ui_soc > 80 && fg->ui_soc > last_soc){
-			fg->ui_soc = last_soc;
-			mca_log_err("%s last_soc = %d, soclmt[Night Endurance] = [%d %d]\n", fg->log_tag, last_soc, gm->night_charging, gm->smart_chg[SMART_CHG_ENDURANCE_PRO].en_ret);
-		}
+	}
+
+	bm = (struct mtk_battery_manager *)power_supply_get_drvdata(fg->batt_psy);
+	if (!bm || !bm->gm1) {
+		fg->ui_soc = fg->rsoc;
+		return;
+	}
+	gm = bm->gm1;
+	time_now = ktime_get();
+	if (probe_time != -1 && (time_now - probe_time < 10000 )) {
+		fg->ui_soc = fg->rsoc;
+		goto out;
+	}
+	fg->ui_soc = bq_battery_soc_smooth_tracking_new(fg, fg->raw_soc, fg->rsoc, fg->ibat);
+	if(last_soc == -1)
+		last_soc = fg->ui_soc;
+	if((gm->night_charging || gm->smart_chg[SMART_CHG_ENDURANCE_PRO].en_ret) && fg->ui_soc > 80 && fg->ui_soc > last_soc){
+		fg->ui_soc = last_soc;
+		mca_log_err("%s last_soc = %d, soclmt[Night Endurance] = [%d %d]\n", fg->log_tag, last_soc, gm->night_charging, gm->smart_chg[SMART_CHG_ENDURANCE_PRO].en_ret);
+	}
 
 out:
-		mca_log_err("[FG_STATUS] [UISOC RSOC RAWSOC TEMP_SOC SOH] = [%d %d %d %d %d], [VBAT IBAT TBAT FC] = [%d %d %d %d]\n",
-			fg->ui_soc, fg->rsoc, fg->raw_soc, temp_soc, fg->soh, fg->vbat, fg->ibat, fg->tbat, fg->batt_fc);
+	mca_log_err("[FG_STATUS] [UISOC RSOC RAWSOC TEMP_SOC SOH] = [%d %d %d %d %d], [VBAT IBAT TBAT FC] = [%d %d %d %d]\n",
+		fg->ui_soc, fg->rsoc, fg->raw_soc, temp_soc, fg->soh, fg->vbat, fg->ibat, fg->tbat, fg->batt_fc);
 
-		delta_temp = abs(last_temp - fg->tbat);
-		if (fg->batt_psy && (last_soc != fg->ui_soc || delta_temp > 5 || fg->ui_soc == 0 || fg->rsoc == 0)) {
-			mca_log_err("last_soc = %d, last_temp = %d, delta_temp = %d\n", last_soc, last_temp, delta_temp);
-			power_supply_changed(fg->batt_psy);
-		}
-
-		last_soc = fg->ui_soc;
-		if (delta_temp > 5)
-			last_temp = fg->tbat;
+	delta_temp = abs(last_temp - fg->tbat);
+	if (fg->batt_psy && (last_soc != fg->ui_soc || delta_temp > 5 || fg->ui_soc == 0 || fg->rsoc == 0)) {
+		mca_log_err("last_soc = %d, last_temp = %d, delta_temp = %d\n", last_soc, last_temp, delta_temp);
+		power_supply_changed(fg->batt_psy);
 	}
+
+	last_soc = fg->ui_soc;
+	if (delta_temp > 5)
+		last_temp = fg->tbat;
 }
 
 static void fg_monitor_workfunc(struct work_struct *work)
@@ -631,11 +633,9 @@ static int fg_strategy_get_property(struct power_supply *psy, enum power_supply_
 		if (bq->enable_shutdown_delay) {
 			if (val->intval <= 1) {
 				tem = bq->tbat;
-				if (!battery_get_psy(bq)) {
-					mca_log_err("%s get capacity failed to get battery psy\n", bq->log_tag);
+				if (!battery_get_psy(bq))
 					break;
-				} else
-					power_supply_get_property(bq->batt_psy, POWER_SUPPLY_PROP_STATUS, &pval);
+				power_supply_get_property(bq->batt_psy, POWER_SUPPLY_PROP_STATUS, &pval);
 				if (pval.intval != POWER_SUPPLY_STATUS_CHARGING) {
 					if(bq->shutdown_delay == true) {
 						val->intval = 1;
@@ -685,12 +685,10 @@ static int fg_strategy_get_property(struct power_supply *psy, enum power_supply_
 			val->intval = bq->fake_tbat;
 			break;
 		}
-		if (!battery_get_psy(bq)) {
-			mca_log_err("%s fg_update failed to get battery psy\n", bq->log_tag);
-		} else {
+		if (battery_get_psy(bq)) {
 			bm = (struct mtk_battery_manager *)power_supply_get_drvdata(bq->batt_psy);
-			gm = bm->gm1;
-			if(gm != NULL){
+			if (bm && bm->gm1) {
+				gm = bm->gm1;
 				if (gm->extreme_cold_chg_flag) {
 					if (bq->tbat > 50)
 						bq->extreme_cold_temp = 60;
