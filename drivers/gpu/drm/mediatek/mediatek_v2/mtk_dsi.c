@@ -14083,6 +14083,13 @@ static int mtk_dsi_io_cmd(struct mtk_ddp_comp *comp, struct cmdq_pkt *handle,
 		mode = (struct drm_display_mode **)params;
 		panel_ext = mtk_dsi_get_panel_ext(comp);
 
+		if (list_empty(&dsi->conn.modes)) {
+			DDPINFO("%s, %d, empty connector mode list\n",
+				__func__, __LINE__);
+			*mode = NULL;
+			break;
+		}
+
 		*mode = list_first_entry(&dsi->conn.modes,
 				struct drm_display_mode, head);
 #if IS_ENABLED(CONFIG_DRM_MEDIATEK_AUTO_YCT)
