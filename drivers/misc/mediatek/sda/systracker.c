@@ -307,8 +307,9 @@ static int systracker_watchpoint_probe(struct platform_device *pdev)
 
 		ret = of_property_read_u32(child, "irq-en-ops", &irq_en_ops);
 		if (ret) {
-			dev_info(dev, "%s: fail to parse irq-en-ops from node.\n", __func__);
-			return -EINVAL;
+			irq_en_ops = IRQ_EN_OPS_NONE;
+			dev_dbg(dev, "%s: no irq-en-ops for %s\n",
+				__func__, wp->name);
 		}
 
 		wp->irq_en_ops = irq_en_ops & IRQ_EN_OPS_ALL;
@@ -394,7 +395,8 @@ static int systracker_watchpoint_probe(struct platform_device *pdev)
 				return -EFAULT;
 			}
 		} else {
-			dev_info(dev, "%s: %s tracker irq is not enabled.\n", __func__, wp->name);
+			dev_dbg(dev, "%s: %s tracker irq is disabled\n",
+				__func__, wp->name);
 		}
 
 		tracker_wp.nr_wp_inst++;
