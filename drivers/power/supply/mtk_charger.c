@@ -5131,12 +5131,18 @@ static void mtk_charger_external_power_changed(struct power_supply *psy)
 	chg_psy = info->chg_psy;
 
 	if (IS_ERR_OR_NULL(chg_psy)) {
-		pr_notice("%s Couldn't get chg_psy\n", __func__);
-
 		chg_psy = power_supply_get_by_name("primary_chg");
+		if (IS_ERR(chg_psy))
+			chg_psy = NULL;
+		if (chg_psy) {
+			info->chg_psy = chg_psy;
+		} else {
+			info->chg_psy = NULL;
+			chr_debug("%s: primary charger not ready\n", __func__);
+		}
+	}
 
-		info->chg_psy = chg_psy;
-	} else {
+	if (chg_psy) {
 		ret = power_supply_get_property(chg_psy,
 			POWER_SUPPLY_PROP_ONLINE, &prop);
 		if (ret < 0)
@@ -5299,25 +5305,41 @@ EXPORT_SYMBOL_GPL(update_connect_temp);
 static void mtk_charger_external_power_usb_changed(struct power_supply *psy)
 {
 	struct mtk_charger *info;
-	union power_supply_propval prop;
+	union power_supply_propval prop = {0};
 	struct power_supply *chg_psy = NULL;
-	int ret;
+	int ret = 0;
 
 	info = (struct mtk_charger *)power_supply_get_drvdata(psy);
+	if (info == NULL) {
+		pr_notice("%s: failed to get info\n", __func__);
+		return;
+	}
 	chg_psy = info->chg_psy;
-	if (!info->bms_psy) {
-		info->bms_psy = power_supply_get_by_name("bms");
-		chr_err("usb changed to get bms_psy\n");
+	if (IS_ERR_OR_NULL(chg_psy)) {
+		chg_psy = power_supply_get_by_name("primary_chg");
+		if (IS_ERR(chg_psy))
+			chg_psy = NULL;
+		if (chg_psy) {
+			info->chg_psy = chg_psy;
+		} else {
+			info->chg_psy = NULL;
+			chr_debug("%s: primary charger not ready\n", __func__);
+		}
 	}
 
-	if (IS_ERR_OR_NULL(chg_psy)) {
-		pr_notice("%s Couldn't get chg_psy\n", __func__);
-		chg_psy = devm_power_supply_get_by_phandle(&info->pdev->dev,
-						       "charger");
-		info->chg_psy = chg_psy;
-	} else {
+	if (chg_psy) {
 		ret = power_supply_get_property(chg_psy,
 			POWER_SUPPLY_PROP_ONLINE, &prop);
+		if (ret < 0) {
+			chr_debug("%s: get online failed: %d\n", __func__, ret);
+			prop.intval = 0;
+		}
+	}
+
+	if (!info->bms_psy) {
+		info->bms_psy = power_supply_get_by_name("bms");
+		if (!info->bms_psy)
+			chr_debug("usb changed: bms_psy not ready\n");
 	}
 
 	pr_notice("%s event, name:%s online:%d type:%d\n", __func__,
