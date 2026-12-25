@@ -7125,7 +7125,8 @@ static int mtk_dsi_create_conn_enc(struct drm_device *drm, struct mtk_dsi *dsi)
 	 */
 	if (of_property_read_u32(dsi->dev->of_node, "possible-crtcs", &possible_crtcs)) {
 		possible_crtcs = 0;
-		DDPMSG("%s can't find possible-crtcs in FDT\n", __func__);
+		DDPDBG("%s: possible-crtcs not in FDT, using component mapping\n",
+		       __func__);
 	}
 
 	if (possible_crtcs != 0)
