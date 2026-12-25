@@ -281,7 +281,8 @@ static int get_pmic_vbus(struct mtk_charger *info, int *vchr)
 
 	chg_psy = power_supply_get_by_name("mtk_charger_type");
 	if (chg_psy == NULL || IS_ERR(chg_psy)) {
-		chr_err("%s Couldn't get chg_psy\n", __func__);
+		chr_debug("%s: mtk_charger_type supply unavailable\n",
+			  __func__);
 		ret = -1;
 	} else {
 		ret = power_supply_get_property(chg_psy,
@@ -299,13 +300,13 @@ int get_vbus(struct mtk_charger *info)
 	int ret = 0;
 	int vchr = 0;
 
-	if (info == NULL)
+	if (info == NULL || info->chg1_dev == NULL)
 		return 0;
 	ret = charger_dev_get_vbus(info->chg1_dev, &vchr);
 	if (ret < 0) {
 		ret = get_pmic_vbus(info, &vchr);
 		if (ret < 0)
-			chr_err("%s: get vbus failed: %d\n", __func__, ret);
+			chr_debug("%s: get vbus failed: %d\n", __func__, ret);
 	} else
 		vchr /= 1000;
 
@@ -331,8 +332,8 @@ int get_ibus(struct mtk_charger *info)
 	int ret = 0;
 	int ibus = 0;
 
-	if (info == NULL)
-		return -EINVAL;
+	if (info == NULL || info->chg1_dev == NULL)
+		return 0;
 	ret = charger_dev_get_ibus(info->chg1_dev, &ibus);
 	if (ret < 0)
 		chr_err("%s: get ibus failed: %d\n", __func__, ret);
@@ -509,7 +510,7 @@ int get_charger_temperature(struct mtk_charger *info,
 	int ret = 0;
 	int tchg_min = 0, tchg_max = 0;
 
-	if (info == NULL)
+	if (info == NULL || chg == NULL)
 		return 0;
 
 	ret = charger_dev_get_temperature(chg, &tchg_min, &tchg_max);
@@ -529,7 +530,7 @@ int get_charger_charging_current(struct mtk_charger *info,
 	int ret = 0;
 	int olduA = 0;
 
-	if (info == NULL)
+	if (info == NULL || chg == NULL)
 		return 0;
 	ret = charger_dev_get_charging_current(chg, &olduA);
 	if (ret < 0)
@@ -548,7 +549,7 @@ int get_charger_input_current(struct mtk_charger *info,
 	int ret = 0;
 	int olduA = 0;
 
-	if (info == NULL)
+	if (info == NULL || chg == NULL)
 		return 0;
 	ret = charger_dev_get_input_current(chg, &olduA);
 	if (ret < 0)
@@ -567,7 +568,7 @@ int get_charger_zcv(struct mtk_charger *info,
 	int ret = 0;
 	int zcv = 0;
 
-	if (info == NULL)
+	if (info == NULL || chg == NULL)
 		return 0;
 
 	ret = charger_dev_get_zcv(chg, &zcv);
