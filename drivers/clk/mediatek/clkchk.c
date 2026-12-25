@@ -852,7 +852,7 @@ void clkchk_hwv_irq_init(struct platform_device *pdev)
 
 	hwv_irq = platform_get_irq_byname_optional(pdev, "hwv_irq");
 	if (hwv_irq < 0) {
-		pr_notice("[clkchk] get hwv irq is not support\n");
+		pr_debug("[clkchk] optional hwv irq not present\n");
 	} else {
 		ret = request_irq(hwv_irq, clkchk_hwv_irq_handler,
 			IRQF_TRIGGER_NONE, "HWV IRQ", NULL);
@@ -869,7 +869,7 @@ void clkchk_hwv_irq_init(struct platform_device *pdev)
 
 	hfrp_hwv_irq = platform_get_irq_byname_optional(pdev, "hfrp_hwv_irq");
 	if (hfrp_hwv_irq < 0) {
-		pr_notice("[clkchk] get hfrp hwv irq is not support\n");
+		pr_debug("[clkchk] optional hfrp hwv irq not present\n");
 	} else {
 		ret = request_irq(hfrp_hwv_irq, clkchk_hwv_irq_handler,
 			IRQF_TRIGGER_NONE, "HFRP HWV IRQ", NULL);
