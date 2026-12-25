@@ -489,6 +489,14 @@ static void bat_update_work_func(struct work_struct *work)
 	union power_supply_propval value;
 	int ret;
 
+	if (!tcpc->bat_psy) {
+		tcpc->bat_psy = power_supply_get_by_name("battery");
+		if (!tcpc->bat_psy) {
+			TCPC_DBG("%s battery psy not ready\n", __func__);
+			return;
+		}
+	}
+
 	ret = power_supply_get_property(
 			tcpc->bat_psy, POWER_SUPPLY_PROP_CAPACITY, &value);
 	if (ret == 0) {
@@ -567,11 +575,6 @@ static void tcpc_event_init_work(struct work_struct *work)
 
 #if CONFIG_USB_PD_REV30
 	INIT_DELAYED_WORK(&tcpc->bat_update_work, bat_update_work_func);
-	tcpc->bat_psy = power_supply_get_by_name("battery");
-	if (!tcpc->bat_psy) {
-		TCPC_ERR("%s get battery psy fail\n", __func__);
-		return;
-	}
 	tcpc->charging_status = BSDO_BAT_INFO_IDLE;
 	tcpc->bat_soc = 0;
 	tcpc->bat_nb.notifier_call = bat_nb_call_func;
@@ -579,6 +582,10 @@ static void tcpc_event_init_work(struct work_struct *work)
 	retval = power_supply_reg_notifier(&tcpc->bat_nb);
 	if (retval < 0)
 		pr_err("%s register power supply notifier fail\n", __func__);
+	tcpc->bat_psy = power_supply_get_by_name("battery");
+	if (!tcpc->bat_psy)
+		TCPC_DBG("%s battery psy not ready, defer until registration\n",
+			 __func__);
 #endif /* CONFIG_USB_PD_REV30 */
 
 #endif /* CONFIG_USB_POWER_DELIVERY */
