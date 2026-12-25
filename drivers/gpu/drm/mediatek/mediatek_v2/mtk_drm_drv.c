@@ -12141,12 +12141,18 @@ struct device *mtk_drm_get_pd_device(struct device *dev, const char *id)
 		DDPPR_ERR("can't find %s device node\n", id);
 		return NULL;
 	}
+	if (!of_device_is_available(np)) {
+		DDPINFO("skip unavailable %s power-domain\n", id);
+		of_node_put(np);
+		return NULL;
+	}
 
 	DDPINFO("get %s power-domain at %s\n", id, np->full_name);
 
 	pd_pdev = of_find_device_by_node(np);
 	if (!pd_pdev) {
 		DDPPR_ERR("can't get %s pdev\n", id);
+		of_node_put(np);
 		return NULL;
 	}
 
