@@ -316,22 +316,23 @@ static int __used parse_cpu_limit_table(struct device *dev)
 				ret = of_property_read_u32(np, "mpmm-enable", &pt_info_p->mpmm_enable);
 				if (ret) {
 					pt_info_p->mpmm_enable = 0;
-					pr_info("Failed to read mpmm-enable property\n");
+					pr_debug("mpmm-enable not specified\n");
 				}
 				if (pt_info_p->mpmm_enable == 1) {
 					ret = of_property_read_u32(np, "mpmm-gear", &mpmm_gear);
 					if (ret) {
 						pt_info_p->mpmm_enable = 0;
-						pr_info("Failed to read mpmm-gear property\n");
+						pr_debug("mpmm-gear not specified\n");
 					} else if (mpmm_gear > 2) {
 						pt_info_p->mpmm_enable = 0;
-						pr_info("mpmm-gear value out of range: %u\n", mpmm_gear);
+						pr_debug("mpmm-gear value out of range: %u\n",
+							 mpmm_gear);
 					}
 					ret = of_property_read_u32(np, "soc-limit-mpmm-lv",
 						&pt_info_p->mpmm_activate_lv);
 					if (ret || pt_info_p->mpmm_activate_lv > pt_info_p->max_lv) {
 						pt_info_p->mpmm_activate_lv = pt_info_p->max_lv;
-						pr_info("Failed to read soc-limit-mpmm-lv property\n");
+						pr_debug("soc-limit-mpmm-lv not specified\n");
 					}
 				}
 			}
@@ -397,6 +398,21 @@ int register_pt_isolate_cb(cpu_isolate_cb cb_func)
 }
 EXPORT_SYMBOL(register_pt_isolate_cb);
 
+static int cpu_pt_cpufreq_ready(void)
+{
+	unsigned int cpu;
+
+	for_each_possible_cpu(cpu) {
+		struct cpufreq_policy *policy = cpufreq_cpu_get(cpu);
+
+		if (!policy)
+			return -EPROBE_DEFER;
+		cpufreq_cpu_put(policy);
+	}
+
+	return 0;
+}
+
 static int mtk_cpu_power_throttling_probe(struct platform_device *pdev)
 {
 	struct cpufreq_policy *policy;
@@ -405,6 +421,10 @@ static int mtk_cpu_power_throttling_probe(struct platform_device *pdev)
 	int cpu, ret, max_lv;
 	s32 *freq_limit_t;
 
+	ret = cpu_pt_cpufreq_ready();
+	if (ret)
+		return ret;
+
 	ret = parse_cpu_limit_table(&pdev->dev);
 	if (ret != 0)
 		return ret;
@@ -412,6 +432,10 @@ static int mtk_cpu_power_throttling_probe(struct platform_device *pdev)
 		policy = cpufreq_cpu_get(cpu);
 		if (!policy) {
 			pr_info("cpu[%d]: failed to get cpufreq policy\n", cpu);
+			continue;
+		}
+		if (policy->cpu != cpu) {
+			cpufreq_cpu_put(policy);
 			continue;
 		}
 		if (policy->cpu == cpu) {
