@@ -360,7 +360,8 @@ void mddp_sm_uninit(void)
 		type = mddp_sm_module_list_s[idx];
 		app = mddp_get_app_inst(type);
 
-		mddp_sm_on_event(app, MDDP_EVT_FUNC_DISABLE);
+		if (app->state != MDDP_STATE_UNINIT)
+			mddp_sm_on_event(app, MDDP_EVT_FUNC_DISABLE);
 	}
 
 	memset(mddp_app_inst_s, 0, sizeof(mddp_app_inst_s));
