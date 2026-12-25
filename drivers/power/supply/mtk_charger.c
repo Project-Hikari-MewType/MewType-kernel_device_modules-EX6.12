@@ -705,41 +705,41 @@ static void mtk_charger_parse_dt(struct mtk_charger *info,
 	if (of_property_read_u32(np, "fv", &val) >= 0)
 		info->fv = val;
 	else {
-		chr_err("failed to parse fv use default\n");
+		chr_debug("failed to parse fv use default\n");
 		info->fv = 4450;
 	}
 
 	if (of_property_read_u32(np, "fv_normal", &val) >= 0)
 		info->fv_normal = val;
 	else {
-		chr_err("failed to parse fv_normal use fv\n");
+		chr_debug("failed to parse fv_normal use fv\n");
 		info->fv_normal = info->fv;
 	}
 
 	if (of_property_read_u32(np, "fv_normal_warm", &val) >= 0)
 		info->fv_normal_warm = val;
 	else {
-		chr_err("failed to parse fv_normal_warm use fv\n");
+		chr_debug("failed to parse fv_normal_warm use fv\n");
 		info->fv_normal_warm = info->fv;
 	}
 
 	if (of_property_read_u32(np, "fv_normal_high", &val) >= 0)
 		info->fv_normal_high = val;
 	else {
-		chr_err("failed to parse fv_normal_high use fv\n");
+		chr_debug("failed to parse fv_normal_high use fv\n");
 		info->fv_normal_high = info->fv;
 	}
 
 	if (of_property_read_u32(np, "fv_ffc", &val) >= 0)
 		info->fv_ffc = val;
 	else {
-		chr_err("failed to parse fv_ffc use default\n");
+		chr_debug("failed to parse fv_ffc use default\n");
 		info->fv_ffc = 4450;
 	}
 	if (of_property_read_u32(np, "iterm", &val) >= 0)
 		info->iterm = val;
 	else {
-		chr_err("failed to parse iterm use default\n");
+		chr_debug("failed to parse iterm use default\n");
 		info->iterm = 200;
 	}
 	if (of_property_read_u32(np, "iterm_warm", &val) >= 0)
@@ -752,83 +752,83 @@ static void mtk_charger_parse_dt(struct mtk_charger *info,
 	if (of_property_read_u32(np, "iterm_ffc", &val) >= 0)
 		info->iterm_ffc = val;
 	else {
-		chr_err("failed to parse iterm_ffc use default\n");
+		chr_debug("failed to parse iterm_ffc use default\n");
 		info->iterm_ffc = 700;
 	}
 
 	if (of_property_read_u32(np, "iterm_ffc_warm", &val) >= 0)
 		info->iterm_ffc_warm = val;
 	else {
-		chr_err("failed to parse iterm_ffc_warm use default\n");
+		chr_debug("failed to parse iterm_ffc_warm use default\n");
 		info->iterm_ffc_warm = 800;
 	}
 
 	if (of_property_read_u32(np, "iterm_2nd", &val) >= 0)
 		info->iterm_2nd = val;
 	else {
-		chr_err("failed to parse iterm_2nd use default\n");
+		chr_debug("failed to parse iterm_2nd use default\n");
 		info->iterm_2nd = 200;
 	}
 	if (of_property_read_u32(np, "iterm_warm_2nd", &val) >= 0)
 		info->iterm_warm_2nd = val;
 	else {
-		chr_err("failed to parse iterm_warm_2nd use default\n");
+		chr_debug("failed to parse iterm_warm_2nd use default\n");
 		info->iterm_warm_2nd = info->iterm_2nd;
 	}
 
 	if (of_property_read_u32(np, "iterm_ffc_2nd", &val) >= 0)
 		info->iterm_ffc_2nd = val;
 	else {
-		chr_err("failed to parse iterm_ffc_2nd use default\n");
+		chr_debug("failed to parse iterm_ffc_2nd use default\n");
 		info->iterm_ffc_2nd = 700;
 	}
 
 	if (of_property_read_u32(np, "iterm_ffc_warm_2nd", &val) >= 0)
 		info->iterm_ffc_warm_2nd = val;
 	else {
-		chr_err("failed to parse iterm_ffc_warm_2nd use default\n");
+		chr_debug("failed to parse iterm_ffc_warm_2nd use default\n");
 		info->iterm_ffc_warm_2nd = 800;
 	}
 
 	if (of_property_read_u32(np, "ffc_low_tbat", &val) >= 0)
 		info->ffc_low_tbat = val;
 	else {
-		chr_err("failed to parse ffc_low_tbat use default\n");
+		chr_debug("failed to parse ffc_low_tbat use default\n");
 		info->ffc_low_tbat = 160;
 	}
 
 	if (of_property_read_u32(np, "ffc_medium_tbat", &val) >= 0)
 		info->ffc_medium_tbat = val;
 	else {
-		chr_err("failed to parse ffc_medium_tbat use default\n");
+		chr_debug("failed to parse ffc_medium_tbat use default\n");
 		info->ffc_medium_tbat = 360;
 	}
 
 	if (of_property_read_u32(np, "ffc_warm_tbat", &val) >= 0)
 		info->ffc_warm_tbat = val;
 	else {
-		chr_err("failed to parse ffc_warm_tbat use default\n");
+		chr_debug("failed to parse ffc_warm_tbat use default\n");
 		info->ffc_warm_tbat = 360;
 	}
 
 	if (of_property_read_u32(np, "ffc_little_high_tbat", &val) >= 0)
 		info->ffc_little_high_tbat = val;
 	else {
-		chr_err("failed to parse ffc_little_high_tbat use default\n");
+		chr_debug("failed to parse ffc_little_high_tbat use default\n");
 		info->ffc_little_high_tbat = 400;
 	}
 
 	if (of_property_read_u32(np, "ffc_high_tbat", &val) >= 0)
 		info->ffc_high_tbat = val;
 	else {
-		chr_err("failed to parse ffc_high_tbat use default\n");
+		chr_debug("failed to parse ffc_high_tbat use default\n");
 		info->ffc_high_tbat = 460;
 	}
 
 	if (of_property_read_u32(np, "ffc_high_soc", &val) >= 0)
 		info->ffc_high_soc = val;
 	else {
-		chr_err("failed to parse ffc_high_soc use default\n");
+		chr_debug("failed to parse ffc_high_soc use default\n");
 		info->ffc_high_soc = 96;
 	}
 
@@ -838,7 +838,7 @@ static void mtk_charger_parse_dt(struct mtk_charger *info,
 		chr_err("success to parse max_fcc max_fcc=%d\n", info->max_fcc);
 	}
 	else {
-		chr_err("failed to parse max_fcc use default\n");
+		chr_debug("failed to parse max_fcc use default\n");
 		info->max_fcc = 22000;
 	}
 
@@ -866,7 +866,7 @@ static void mtk_charger_parse_dt(struct mtk_charger *info,
 	if (of_property_read_u32(np, "iterm_cold", &val) >= 0)
 		info->iterm_cold = val;
 	else {
-		chr_err("failed to parse iterm_cold use iterm\n");
+		chr_debug("failed to parse iterm_cold use iterm\n");
 		info->iterm_cold = info->iterm;
 	}
 
@@ -4414,19 +4414,17 @@ static int charger_routine_thread(void *arg)
 		}
 
 #if defined(CONFIG_RUST_DETECTION)
-		if (!info->tcpc)
-		{
+		if (!info->tcpc) {
 			info->tcpc = tcpc_dev_get_by_name("type_c_port0");
-			chr_err("get tcpc dev again\n");
-			if(info->tcpc)
-			{
+			chr_debug("retry tcpc lookup\n");
+			if (info->tcpc) {
 				info->tcpc_rust_det_nb.notifier_call = rust_det_notifier_call;
 				register_tcp_dev_notifier(info->tcpc,
-						 &info->tcpc_rust_det_nb, TCP_NOTIFY_TYPE_ALL);
-				chr_err("register tcpc_rust_det_nb ok\n");
+							 &info->tcpc_rust_det_nb, TCP_NOTIFY_TYPE_ALL);
+				chr_debug("tcpc rust detect notifier registered\n");
+			} else {
+				chr_debug("type_c_port0 still unavailable\n");
 			}
-			else
-				chr_err("get tcpc dev again failed\n");
 		}
 #ifdef CONFIG_SUPPORT_SOUTHCHIP_PDPHY
 		if (!info->tcpc1) {
@@ -5859,7 +5857,13 @@ static bool rev_cable_check_identity(struct mtk_charger *gm, struct rev_cable_in
 
 	ret = tcpm_inquire_cable_inform(gm->tcpc, vdos);
 	if (ret != TCPM_SUCCESS) {
-		mca_log_err("failed to get cable inform, ret=%d\n", ret);
+		if (ret == TCPM_ERROR_NO_POWER_CABLE ||
+		    ret == TCPM_ERROR_NO_PD_CONNECTED ||
+		    ret == TCPM_ERROR_NO_PARTNER_INFORM ||
+		    ret == TCPM_ERROR_PE_NOT_READY)
+			mca_log_debug("cable inform not ready: %d\n", ret);
+		else
+			mca_log_err("failed to get cable inform, ret=%d\n", ret);
 		return false;
 	}
 
@@ -9411,6 +9415,9 @@ static int mtk_charger_probe(struct platform_device *pdev)
 
 	pinfo = info;
 	platform_set_drvdata(pdev, info);
+	info->chg1_dev = get_charger_by_name("primary_chg");
+	if (!info->chg1_dev)
+		chr_debug("%s: primary charger not ready yet\n", __func__);
 	mtk_charger_parse_dt(info, &pdev->dev);
 	info->sic_current = info->max_fcc;
 	mutex_init(&info->cable_out_lock);
@@ -9619,13 +9626,13 @@ static int mtk_charger_probe(struct platform_device *pdev)
 
 #if defined(CONFIG_RUST_DETECTION)
 	info->tcpc = tcpc_dev_get_by_name("type_c_port0");
-	if (!info->tcpc)
-		chr_err("get tcpc dev failed\n");
-	else {
+	if (!info->tcpc) {
+		chr_debug("type_c_port0 not ready\n");
+	} else {
 		info->tcpc_rust_det_nb.notifier_call = rust_det_notifier_call;
 		register_tcp_dev_notifier(info->tcpc,
 						 &info->tcpc_rust_det_nb, TCP_NOTIFY_TYPE_ALL);
-		chr_err("register tcpc_rust_det_nb ok\n");
+		chr_debug("tcpc rust detect notifier registered\n");
 	}
 
 #ifdef CONFIG_SUPPORT_SOUTHCHIP_PDPHY
