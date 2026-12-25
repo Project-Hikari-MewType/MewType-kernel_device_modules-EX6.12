@@ -2400,16 +2400,16 @@ static int i2c_error_count_get(struct bq_fg_chip *gm,
 	struct mtk_bms_sysfs_field_info *attr,
 	int *val)
 {
-	if(gm->fake_i2c_error_count > 0)
-	{
+	if (!gm) {
+		*val = 0;
+		return 0;
+	}
+	if (gm->fake_i2c_error_count > 0) {
 		*val = gm->fake_i2c_error_count;
 		return 0;
 	}
-	if (gm)
-		*val = gm->i2c_error_count;
-	else
-		*val = 0;
-	mca_log_err("%s %d\n", gm->log_tag, *val);
+	*val = gm->i2c_error_count;
+	fg_dbg("%s %s %d\n", gm->log_tag, __func__, *val);
 	return 0;
 }
 
@@ -2419,7 +2419,7 @@ static int i2c_error_count_set(struct bq_fg_chip *gm,
 {
 	if (gm)
 		gm->fake_i2c_error_count = val;
-	mca_log_err("%s %d\n", gm->log_tag, val);
+	fg_dbg("%s %s %d\n", gm ? gm->log_tag : "null", __func__, val);
 	return 0;
 }
 
