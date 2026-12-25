@@ -535,8 +535,8 @@ int uarthub_core_check_disable_from_dts(struct platform_device *pdev)
 	if (node) {
 		if (of_property_read_u32(node, "uarthub_disable", &uarthub_disable)) {
 			if (of_property_read_u32(node, "uarthub-disable", &uarthub_disable)) {
-				pr_notice("[%s] unable to get uarthub_disable from dts\n",
-					__func__);
+				pr_debug("[%s] uarthub-disable not specified, keeping enabled\n",
+					 __func__);
 				return -1;
 			}
 		}
