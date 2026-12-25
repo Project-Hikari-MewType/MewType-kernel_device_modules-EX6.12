@@ -1287,11 +1287,16 @@ static int mt6379_set_shipmode(struct notifier_block *reboot_notifier, unsigned 
 			return -ENODEV;
 
 		bm = (struct mtk_battery_manager *)power_supply_get_drvdata(psy);
+		if (!bm || !bm->gm1)
+			return -ENODEV;
 		gm = bm->gm1;
 		if(gm->shipmode_flag) {
 			if (!cdata->cp_master)
 				cdata->cp_master = get_charger_by_name("cp_master");
-			charger_dev_cp_reg_reset(cdata->cp_master);
+			if (cdata->cp_master)
+				charger_dev_cp_reg_reset(cdata->cp_master);
+			else
+				mca_log_err("cp_master not found, skip reg reset\n");
 
 			mca_log_err("successfully set shipmode\n");
 			ret = mt6379_set_shipping_mode(cdata);
@@ -4004,7 +4009,7 @@ static void mt6379_get_dpdm_voltage(struct mt6379_charger_data *cdata, int *dp, 
 static void mt6379_detect_hvchg_work(struct work_struct *work)
 {
 	int ret, dp = 0, dm = 0;
-	u32 vbus;
+	u32 vbus = 0;
 	struct timespec64 time;
 	ktime_t tmp_time = 0;
 	static int cp_count = 0;
@@ -4013,7 +4018,7 @@ static void mt6379_detect_hvchg_work(struct work_struct *work)
 
 	tmp_time = ktime_get_boottime();
 	time = ktime_to_timespec64(tmp_time);
-	dev_err(cdata->dev, "%s: time = %lld\n", __func__, time.tv_sec);
+	dev_dbg(cdata->dev, "%s: time = %lld\n", __func__, time.tv_sec);
 	if(time.tv_sec < 20) {
 		schedule_delayed_work(&cdata->detect_hvchg_work, msecs_to_jiffies((20 - time.tv_sec) * 1000));
 		return;
@@ -4024,13 +4029,21 @@ static void mt6379_detect_hvchg_work(struct work_struct *work)
 	if (!cdata->cp_master) {
 		cp_count++;
 		cdata->cp_master = get_charger_by_name("cp_master");
-		if (cp_count < 2)
-			schedule_delayed_work(&cdata->detect_hvchg_work, msecs_to_jiffies(HVCHG_DETECT_DELAY_MS));
-		dev_err(cdata->dev, "%s: cp_master not found! count=%d\n", __func__, cp_count);
-		return;
-	} else {
-		charger_dev_cp_device_init(cdata->cp_master, 1); //OVP 12V
+		if (!cdata->cp_master) {
+			if (cp_count < 2) {
+				dev_dbg(cdata->dev, "%s: cp_master not ready, retry %d\n",
+					__func__, cp_count);
+				schedule_delayed_work(&cdata->detect_hvchg_work,
+						      msecs_to_jiffies(HVCHG_DETECT_DELAY_MS));
+			} else {
+				dev_info(cdata->dev, "%s: cp_master not found\n",
+					 __func__);
+			}
+			return;
+		}
+		cp_count = 0;
 	}
+	charger_dev_cp_device_init(cdata->cp_master, 1); //OVP 12V
 
 	ret = mt6379_charger_set_usbsw(cdata, USBSW_CHG);
 	if (ret)
@@ -4040,13 +4053,14 @@ static void mt6379_detect_hvchg_work(struct work_struct *work)
 	mt6379_get_dpdm_voltage(cdata, &dp, &dm);
 	ret = iio_read_channel_processed(&cdata->iio_adcs[ADC_CHAN_CHGVIN], &vbus);
 	if (ret < 0) {
-		dev_info(cdata->dev, "%s, get vbus failed\n", __func__);
+		dev_dbg(cdata->dev, "%s, get vbus failed\n", __func__);
+		vbus = 0;
 	}
 	vbus = vbus / 1000;
-	dev_err(cdata->dev, "%s: get vbus=%d.\n", __func__, vbus);
+	dev_dbg(cdata->dev, "%s: get vbus=%d.\n", __func__, vbus);
 	if (vbus < HVDCP_VBUS_LIMIT) {
 		cdata->hvchg_recheck_count++;
-		dev_err(cdata->dev, "%s: HVCHG detect fail, start retry times =  %d\n", __func__, cdata->hvchg_recheck_count);
+		dev_dbg(cdata->dev, "%s: HVCHG detect fail, start retry times =  %d\n", __func__, cdata->hvchg_recheck_count);
 		mt6379_set_dpdm_voltage(cdata, 0, 0);
 		msleep(200);
 		mt6379_get_dpdm_voltage(cdata, &dp, &dm);
@@ -4058,7 +4072,7 @@ static void mt6379_detect_hvchg_work(struct work_struct *work)
 		return;
 	} else {
 		cdata->psy_desc.type = POWER_SUPPLY_TYPE_USB_ACA;
-		dev_err(cdata->dev, "%s: detect HVCHG succ.\n", __func__);
+		dev_info(cdata->dev, "%s: detect HVCHG succ.\n", __func__);
 		power_supply_changed(cdata->psy);
 	}
 }
