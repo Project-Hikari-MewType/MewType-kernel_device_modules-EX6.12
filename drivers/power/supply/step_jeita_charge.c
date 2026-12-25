@@ -402,7 +402,8 @@ static void monitor_usb_otg_burn(struct work_struct *work)
 		info->typec_otg_burn_report_status = true;
 		usbotg_enable_otg(info, false);
 		mca_log_err("disable otg\n");
-		charger_dev_cp_reset_check(info->cp_master);
+		if (info->cp_master)
+			charger_dev_cp_reset_check(info->cp_master);
 		update_connect_temp(info);
 	}
 	else if(con_temp_acceleration < TYPEC_NTC_TEMP_ACCELERATION && info->wd0_burn_status == false &&
@@ -1782,7 +1783,8 @@ static void battery_check_terminate(struct mtk_charger *info)
 				charger_dev_set_mivr(info->chg1_dev, info->data.min_charger_voltage);
 				chr_err("report charge_full: set DP:0, DM:0 for setting 5V\n");
 			}else{
-				charger_dev_is_enabled(info->cp_master, &is_masterCpEn);
+				if (info->cp_master)
+					charger_dev_is_enabled(info->cp_master, &is_masterCpEn);
 				pmic_vbus = get_vbus(info);
 				chr_err("[%s]cp_master:%d, pmic_vbus:%d\n", __func__, is_masterCpEn, pmic_vbus);
 
@@ -1809,15 +1811,14 @@ static void check_dfx_param_data(struct mtk_charger *info)
 
 	if (!info->bms_psy) {
 		info->bms_psy = power_supply_get_by_name("bms");
-		chr_err("failed to get bms_psy\n");
+		if (!info->bms_psy) {
+			chr_err("failed to get bms_psy\n");
+			return;
+		}
 	}
 
-
-	if (!info->cp_master) {
+	if (!info->cp_master)
 		info->cp_master = get_charger_by_name("cp_master");
-		if (!info->cp_master)
-			chr_err("failed to get master cp charger\n");
-	}
 
 	if (!info->cp_slave)
 		info->cp_slave = get_charger_by_name("cp_slave");
@@ -1844,12 +1845,16 @@ static void check_dfx_param_data(struct mtk_charger *info)
 		}
 	}
 
-	ret = charger_dev_cp_get_vbatt(info->cp_master, &val);
-	if (ret) {
-		chr_err("failed to get vbat\n");
-		info->cp_vbat = 0;
+	if (info->cp_master) {
+		ret = charger_dev_cp_get_vbatt(info->cp_master, &val);
+		if (ret) {
+			chr_err("failed to get cp vbat\n");
+			info->cp_vbat = 0;
+		} else {
+			info->cp_vbat = val;
+		}
 	} else {
-		info->cp_vbat = val;
+		info->cp_vbat = 0;
 	}
 
 	ret = power_supply_get_property(info->bms_psy, POWER_SUPPLY_PROP_CURRENT_NOW, &pval);
@@ -2338,12 +2343,10 @@ static void update_dfx_cyclial_report(struct mtk_charger *info)
 		}
 	}
 
-	if (info->cp_master) {
+	if (info->cp_master)
 		charger_dev_cp_clear_fault_type(info->cp_master);
-	}
-	if (info->cp_slave) {
-		charger_dev_cp_clear_fault_type(info->cp_master);
-	}
+	if (info->cp_slave)
+		charger_dev_cp_clear_fault_type(info->cp_slave);
 
 	if ((info->dfx_fake_report_type & BIT_MASK(CHG_DFX_ANTI_BURN_TRIGGER)) || !(info->dfx_cyclial_report_type & BIT_MASK(CHG_DFX_ANTI_BURN_TRIGGER))) {
 		if ((info->dfx_fake_report_type & BIT_MASK(CHG_DFX_ANTI_BURN_TRIGGER)) || info->typec_burn || info->typec_otg_burn || info->short_typec_burn || info->short_typec_otg_burn) {
