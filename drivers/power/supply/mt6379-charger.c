@@ -11,7 +11,9 @@
 #include <linux/bitfield.h>
 #include <linux/devm-helpers.h>
 #include <linux/init.h>
+#include <linux/limits.h>
 #include <linux/linear_range.h>
+#include <linux/math64.h>
 #include <linux/mod_devicetable.h>
 #include <linux/module.h>
 #include <linux/of.h>
@@ -2635,18 +2637,26 @@ int mt6379_charger_set_non_switching_setting(struct mt6379_charger_data *cdata)
 
 static int mt6379_ibus_compensate_check(int vbus, int vsys)
 {
-	u32 result = 0;
+	s64 result;
 	int diff_vbus_vsys = 0;
 
-	if (!vbus || !vsys)
+	if (vbus <= 0 || vsys <= 0)
 		return -EINVAL;
 
 	diff_vbus_vsys = vbus - vsys;
+	if (diff_vbus_vsys < 0)
+		return -EINVAL;
 
 	vbus = (vbus + 50) / 100;
 	vsys = (vsys + 50) / 100;
+	if (!vbus || !vsys)
+		return -EINVAL;
 
-	result = 11 * diff_vbus_vsys * vsys * vsys / (18 * vbus * vbus);
+	result = div_s64(11LL * diff_vbus_vsys * vsys * vsys,
+			 18LL * vbus * vbus);
+	if (result > INT_MAX)
+		return -ERANGE;
+
 	return result;
 }
 
@@ -2704,7 +2714,7 @@ int mt6379_charger_fsw_control(struct mt6379_charger_data *cdata)
 			goto out;
 		}
 
-		dev_info(cdata->dev, "%s, IC STAT = %d\n", __func__, val);
+		dev_dbg(cdata->dev, "%s, IC STAT = %d\n", __func__, val);
 		switch (val) {
 		case CHG_STAT_TRICKLE:
 		case CHG_STAT_PRE:
@@ -2724,7 +2734,7 @@ int mt6379_charger_fsw_control(struct mt6379_charger_data *cdata)
 	}
 
 	if (cdata->non_switching) {
-		dev_info(dev, "%s, non switching case, do not fsw control\n", __func__);
+		dev_dbg(dev, "%s, non switching case, do not fsw control\n", __func__);
 		goto out;
 	}
 
@@ -2736,19 +2746,19 @@ int mt6379_charger_fsw_control(struct mt6379_charger_data *cdata)
 
 	ret = iio_read_channel_processed(&cdata->iio_adcs[wls ? ADC_CHAN_WLSVIN : ADC_CHAN_CHGVIN], &vbus);
 	if (ret < 0) {
-		dev_info(dev, "%s, get vbus failed\n", __func__);
+		dev_dbg(dev, "%s, get vbus failed\n", __func__);
 		goto out;
 	}
 
 	ret = iio_read_channel_processed(&cdata->iio_adcs[wls ? ADC_CHAN_WLSIIN : ADC_CHAN_IBUS], &ibus);
 	if (ret < 0) {
-		dev_info(dev, "%s, get ibus failed\n", __func__);
+		dev_dbg(dev, "%s, get ibus failed\n", __func__);
 		goto out;
 	}
 
 	ret = iio_read_channel_processed(&cdata->iio_adcs[ADC_CHAN_VSYS], &vsys);
 	if (ret < 0) {
-		dev_info(dev, "%s, get vsys failed\n", __func__);
+		dev_dbg(dev, "%s, get vsys failed\n", __func__);
 		goto out;
 	}
 
@@ -2759,7 +2769,7 @@ int mt6379_charger_fsw_control(struct mt6379_charger_data *cdata)
 
 	ibus_check = mt6379_ibus_compensate_check(vbus, vsys);
 	if (ibus_check < 0) {
-		dev_info(dev, "%s, ibus check failed\n", __func__);
+		dev_dbg(dev, "%s, ibus check failed (%d)\n", __func__, ibus_check);
 		goto out;
 	}
 
