@@ -962,7 +962,9 @@ static int sc858x_init_device(struct sc858x_chip *sc)
 
     ret = sc858x_field_write(sc, IBUS_RCP_DIS, 1);
 
-    regmap_write(sc->regmap, 0x7C, 0x01);
+    ret = regmap_write(sc->regmap, 0x7C, 0x01);
+    if (ret)
+        dev_dbg(sc->dev, "failed to write test register 0x7c: %d\n", ret);
 
     sc858x_enable_acdrv_manual(sc, false);
     sc858x_enable_ovpgate(sc, true);
@@ -1022,9 +1024,20 @@ static ssize_t sc858x_store_register(struct device *dev,
 
 static DEVICE_ATTR(registers, 0660, sc858x_show_registers, sc858x_store_register);
 
-static void sc858x_create_device_node(struct device *dev)
+static void sc858x_remove_device_node(void *data)
 {
-    device_create_file(dev, &dev_attr_registers);
+    device_remove_file(data, &dev_attr_registers);
+}
+
+static int sc858x_create_device_node(struct device *dev)
+{
+    int ret;
+
+    ret = device_create_file(dev, &dev_attr_registers);
+    if (ret)
+        return ret;
+
+    return devm_add_action_or_reset(dev, sc858x_remove_device_node, dev);
 }
 
 static void sc858x_check_fault_status(struct sc858x_chip *sc)
@@ -1088,15 +1101,16 @@ static int sc858x_register_interrupt(struct sc858x_chip *sc)
     int ret;
 
     if (gpio_is_valid(sc->irq_gpio)) {
-        ret = gpio_request_one(sc->irq_gpio, GPIOF_IN,"sc858x_irq");
+        ret = devm_gpio_request_one(sc->dev, sc->irq_gpio, GPIOF_IN,
+                                    "sc858x_irq");
         if (ret) {
-            dev_err(sc->dev,"failed to request sc858x_irq\n");
-            return -EINVAL;
+            dev_err(sc->dev, "failed to request sc858x_irq\n");
+            return ret;
         }
         sc->irq = gpio_to_irq(sc->irq_gpio);
         if (sc->irq < 0) {
-            dev_err(sc->dev,"failed to gpio_to_irq\n");
-            return -EINVAL;
+            dev_err(sc->dev, "failed to gpio_to_irq\n");
+            return sc->irq;
         }
     } else {
         dev_err(sc->dev,"irq gpio not provided\n");
@@ -1458,14 +1472,15 @@ static int ops_cp_set_pmic_ovp_en(struct charger_device *chg_dev, bool enable)
 		if (ret) {
 			pr_err("%s: cannot set direction for pmic ovp gpio [%d]\n",
 					__func__, sc->pmic_ovp_en_gpio);
+			gpio_free(sc->pmic_ovp_en_gpio);
 			return 0;
 		}
 		gpio_enable_val = gpio_get_value(sc->pmic_ovp_en_gpio);
-		pr_err("pmic ovp gpio val is :%d\n", gpio_enable_val);
+		pr_debug("pmic ovp gpio val is :%d\n", gpio_enable_val);
 		gpio_free(sc->pmic_ovp_en_gpio);
 	}
 
-	return ret;
+	return 0;
 }
 
 static int sc8561_set_ss_timeout(struct sc858x_chip *sc, int timeout)
@@ -1778,6 +1793,15 @@ int cp_sysfs_create_group(struct power_supply *psy)
 			&cp_sysfs_attr_group);
 }
 
+static void sc858x_remove_cp_sysfs_group(void *data)
+{
+	struct sc858x_chip *sc = data;
+
+	if (sc->fc2_psy)
+		sysfs_remove_group(&sc->fc2_psy->dev.kobj,
+				   &cp_sysfs_attr_group);
+}
+
 static int sc858x_charger_probe(struct i2c_client *client)
 {
     struct sc858x_chip *sc;
@@ -1823,31 +1847,44 @@ static int sc858x_charger_probe(struct i2c_client *client)
 	return -ENODEV;
     }
 
-    sc858x_create_device_node(&(client->dev));
+    ret = sc858x_create_device_node(&(client->dev));
+    if (ret) {
+        dev_err(sc->dev, "failed to create registers attribute: %d\n", ret);
+        return ret;
+    }
 
     match = of_match_node(sc858x_of_match, node);
     if (match == NULL) {
-        pr_err("device tree match not found!\n");
+        dev_err(sc->dev, "device tree match not found!\n");
         return -ENODEV;
     }
 
     sc->mode = *(int *)match->data;
-    sc858x_check_work_mode(sc, sc->mode);
+    ret = sc858x_check_work_mode(sc, sc->mode);
+    if (ret)
+        goto err_probe;
 
     ret = sc858x_parse_dt(sc, &client->dev);
     if (ret)
-        goto err_parse_dt;
+        goto err_probe;
 
     ret = sc858x_init_device(sc);
     if (ret)
-        goto err_init_device;
-    
+        goto err_probe;
+
     ret = sc858x_psy_register(sc);
     if (ret)
-        goto err_register_psy;
+        goto err_probe;
 
-    cp_sysfs_create_group(sc->fc2_psy);
-    
+    ret = cp_sysfs_create_group(sc->fc2_psy);
+    if (ret) {
+        dev_err(sc->dev, "failed to create cp sysfs group: %d\n", ret);
+        goto err_probe;
+    }
+    ret = devm_add_action_or_reset(sc->dev, sc858x_remove_cp_sysfs_group, sc);
+    if (ret)
+        goto err_probe;
+
     ret = sc858x_register_interrupt(sc);
     if (ret < 0) {
         dev_err(sc->dev, "%s register irq fail(%d)\n",
@@ -1858,26 +1895,22 @@ static int sc858x_charger_probe(struct i2c_client *client)
     /* charger class register */
     ret = sc858x_register_charger(sc, sc->mode);
     if (ret) {
-	    pr_err("failed to register charger\n");
-	    return ret;
+	    dev_err(sc->dev, "failed to register charger\n");
+	    goto err_probe;
     }
 
     determine_initial_status(sc);
 
     sc->chip_ok = true;
 
-    dev_err(sc->dev, "sc858x[%s] probe successfully!\n", 
+    dev_info(sc->dev, "sc858x[%s] probe successfully!\n",
             sc->mode == SC858X_STANDALONG ? "standalong" :
             sc->mode == SC858X_MASTER ? "master" : "slave");
 
     return 0;
 
-//err_register_irq:
-err_register_psy:
-err_init_device:
-err_parse_dt:
-    devm_kfree(&client->dev, sc);
-    dev_err(sc->dev, "sc858x probe failed!\n");
+err_probe:
+    dev_err(sc->dev, "sc858x probe failed: %d\n", ret);
     return ret;
 }
 
@@ -1885,8 +1918,10 @@ static void sc858x_charger_remove(struct i2c_client *client)
 {
     struct sc858x_chip *sc = i2c_get_clientdata(client);
 
-    power_supply_unregister(sc->fc2_psy);
-    devm_kfree(&client->dev, sc);
+    if (!sc)
+        return;
+
+    charger_device_unregister(sc->chg_dev);
 }
 
 #ifdef CONFIG_PM_SLEEP
