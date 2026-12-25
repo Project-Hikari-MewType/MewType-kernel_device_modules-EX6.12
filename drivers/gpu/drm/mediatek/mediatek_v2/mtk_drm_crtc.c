@@ -15911,7 +15911,12 @@ void mtk_drm_crtc_init_para(struct drm_crtc *crtc)
 	mtk_ddp_comp_io_cmd(comp, NULL, DSI_FILL_MODE_BY_CONNETOR, NULL);
 	mtk_ddp_comp_io_cmd(comp, NULL, DSI_GET_TIMING, &timing);
 	if (timing == NULL) {
-		DDPMSG("%s, %d, failed to get default timing\n", __func__, __LINE__);
+		if (mtk_ddp_comp_get_type(comp->id) == MTK_DSI)
+			DDPPR_ERR("%s, %d, failed to get default timing\n",
+				  __func__, __LINE__);
+		else
+			DDPINFO("%s, %d, no default timing for %s\n",
+				__func__, __LINE__, mtk_dump_comp_str(comp));
 		mtk_crtc->avail_modes_num = 0;
 		mtk_crtc->avail_modes = vzalloc(sizeof(struct drm_display_mode));
 		return;
