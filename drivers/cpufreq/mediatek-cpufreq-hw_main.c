@@ -522,7 +522,8 @@ static bool check_per_core_enabled(void)
 		ret = of_property_read_u32(cpu_np, "control-group", &control_group);
 		of_node_put(cpu_np);
 		if (ret < 0) {
-			pr_notice("%s: failed to get control-group\n", __func__);
+			pr_debug("%s: no control-group for cpu%d\n",
+				 __func__, cpu);
 			return false;
 		}
 
