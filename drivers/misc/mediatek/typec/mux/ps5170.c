@@ -198,49 +198,118 @@ static void ps5170_driving_of_property_parse(struct ps5170 *ps)
 
 }
 
+static int ps5170_write(struct ps5170 *ps, u8 reg, u8 val)
+{
+	int ret;
+
+	ret = i2c_smbus_write_byte_data(ps->i2c, reg, val);
+	if (ret < 0)
+		dev_dbg(ps->dev, "I2C write 0x%02x failed: %d\n", reg, ret);
+	return ret;
+}
+
 static int ps5170_init(struct ps5170 *ps)
 {
-	/* Configure PS5170 redriver */
+	int ret;
 
-	i2c_smbus_write_byte_data(ps->i2c, 0x9d, 0x80);
+	/* Configure PS5170 redriver */
+	ret = ps5170_write(ps, 0x9d, 0x80);
+	if (ret < 0)
+		return ret;
 	/* add a delay */
 	mdelay(20);
-	i2c_smbus_write_byte_data(ps->i2c, 0x9d, 0x00);
+	ret = ps5170_write(ps, 0x9d, 0x00);
+	if (ret < 0)
+		return ret;
 	/* auto power down */
-	i2c_smbus_write_byte_data(ps->i2c, 0x40, 0x80);
+	ret = ps5170_write(ps, 0x40, 0x80);
+	if (ret < 0)
+		return ret;
 	/* Force AUX RX data reverse */
-	i2c_smbus_write_byte_data(ps->i2c, 0x9F, 0x02);
+	ret = ps5170_write(ps, 0x9F, 0x02);
+	if (ret < 0)
+		return ret;
 	/* Fine tune LFPS swing */
 	/* i2c_smbus_write_byte_data(ps->i2c, 0x8d, 0x01); */
 	/* Fine tune LFPS swing */
 	/* i2c_smbus_write_byte_data(ps->i2c, 0x90, 0x01); */
-	i2c_smbus_write_byte_data(ps->i2c, 0x51, 0x87);
-	i2c_smbus_write_byte_data(ps->i2c, 0x50, 0x20);
-	i2c_smbus_write_byte_data(ps->i2c, 0x54, 0x11);
-	i2c_smbus_write_byte_data(ps->i2c, 0x5d, 0x66);
-	i2c_smbus_write_byte_data(ps->i2c, 0x52, 0x20);
-	i2c_smbus_write_byte_data(ps->i2c, 0x55, 0x00);
-	i2c_smbus_write_byte_data(ps->i2c, 0x56, 0x00);
-	i2c_smbus_write_byte_data(ps->i2c, 0x57, 0x00);
-	i2c_smbus_write_byte_data(ps->i2c, 0x58, 0x00);
-	i2c_smbus_write_byte_data(ps->i2c, 0x59, 0x00);
-	i2c_smbus_write_byte_data(ps->i2c, 0x5a, 0x00);
-	i2c_smbus_write_byte_data(ps->i2c, 0x5b, 0x00);
-	i2c_smbus_write_byte_data(ps->i2c, 0x5e, 0x06);
-	i2c_smbus_write_byte_data(ps->i2c, 0x5f, 0x00);
-	i2c_smbus_write_byte_data(ps->i2c, 0x60, 0x00);
-	i2c_smbus_write_byte_data(ps->i2c, 0x61, 0x03);
-	i2c_smbus_write_byte_data(ps->i2c, 0x65, 0x40);
-	i2c_smbus_write_byte_data(ps->i2c, 0x66, 0x00);
-	i2c_smbus_write_byte_data(ps->i2c, 0x67, 0x03);
-	i2c_smbus_write_byte_data(ps->i2c, 0x75, 0x0C);
-	i2c_smbus_write_byte_data(ps->i2c, 0x77, 0x00);
-	i2c_smbus_write_byte_data(ps->i2c, 0x78, 0x7C);
+	ret = ps5170_write(ps, 0x51, 0x87);
+	if (ret < 0)
+		return ret;
+	ret = ps5170_write(ps, 0x50, 0x20);
+	if (ret < 0)
+		return ret;
+	ret = ps5170_write(ps, 0x54, 0x11);
+	if (ret < 0)
+		return ret;
+	ret = ps5170_write(ps, 0x5d, 0x66);
+	if (ret < 0)
+		return ret;
+	ret = ps5170_write(ps, 0x52, 0x20);
+	if (ret < 0)
+		return ret;
+	ret = ps5170_write(ps, 0x55, 0x00);
+	if (ret < 0)
+		return ret;
+	ret = ps5170_write(ps, 0x56, 0x00);
+	if (ret < 0)
+		return ret;
+	ret = ps5170_write(ps, 0x57, 0x00);
+	if (ret < 0)
+		return ret;
+	ret = ps5170_write(ps, 0x58, 0x00);
+	if (ret < 0)
+		return ret;
+	ret = ps5170_write(ps, 0x59, 0x00);
+	if (ret < 0)
+		return ret;
+	ret = ps5170_write(ps, 0x5a, 0x00);
+	if (ret < 0)
+		return ret;
+	ret = ps5170_write(ps, 0x5b, 0x00);
+	if (ret < 0)
+		return ret;
+	ret = ps5170_write(ps, 0x5e, 0x06);
+	if (ret < 0)
+		return ret;
+	ret = ps5170_write(ps, 0x5f, 0x00);
+	if (ret < 0)
+		return ret;
+	ret = ps5170_write(ps, 0x60, 0x00);
+	if (ret < 0)
+		return ret;
+	ret = ps5170_write(ps, 0x61, 0x03);
+	if (ret < 0)
+		return ret;
+	ret = ps5170_write(ps, 0x65, 0x40);
+	if (ret < 0)
+		return ret;
+	ret = ps5170_write(ps, 0x66, 0x00);
+	if (ret < 0)
+		return ret;
+	ret = ps5170_write(ps, 0x67, 0x03);
+	if (ret < 0)
+		return ret;
+	ret = ps5170_write(ps, 0x75, 0x0C);
+	if (ret < 0)
+		return ret;
+	ret = ps5170_write(ps, 0x77, 0x00);
+	if (ret < 0)
+		return ret;
+	ret = ps5170_write(ps, 0x78, 0x7C);
+	if (ret < 0)
+		return ret;
 
 	if (ps->tx_eq_tuning == true) {
-		i2c_smbus_write_byte_data(ps->i2c, 0x50, ps->tx_eq[0]);
-		i2c_smbus_write_byte_data(ps->i2c, 0x54, ps->tx_eq[1]);
-		i2c_smbus_write_byte_data(ps->i2c, 0x5d, ps->tx_eq[2]);
+		ret = ps5170_write(ps, 0x50, ps->tx_eq[0]);
+		if (ret < 0)
+			return ret;
+		ret = ps5170_write(ps, 0x54, ps->tx_eq[1]);
+		if (ret < 0)
+			return ret;
+		ret = ps5170_write(ps, 0x5d, ps->tx_eq[2]);
+		if (ret < 0)
+			return ret;
 	}
 
 	return 0;
@@ -259,12 +328,15 @@ static int ps5170_init(struct ps5170 *ps)
 
 static int ps5170_set_conf(struct ps5170 *ps, u8 new_conf)
 {
+	int ret;
 
 	if (ps->enable) {
 		pinctrl_select_state(ps->pinctrl, ps->enable);
 		mdelay(20);
 	}
-	ps5170_init(ps);
+	ret = ps5170_init(ps);
+	if (ret < 0)
+		return ret;
 	mdelay(20);
 
 	ps->pin_assign = new_conf;
@@ -373,7 +445,8 @@ static void ps5170_switch_set_work(struct work_struct *data)
 			pinctrl_select_state(ps->pinctrl, ps->enable);
 			mdelay(20);
 		}
-		ps5170_init(ps);
+		if (ps5170_init(ps) < 0)
+			break;
 		/* NORMAL Side */
 		i2c_smbus_write_byte_data(ps->i2c, 0x40,
 			ps5170_ORIENTATION_NORMAL);
@@ -386,7 +459,8 @@ static void ps5170_switch_set_work(struct work_struct *data)
 			pinctrl_select_state(ps->pinctrl, ps->enable);
 			mdelay(20);
 		}
-		ps5170_init(ps);
+		if (ps5170_init(ps) < 0)
+			break;
 		/* FLIP Side */
 		i2c_smbus_write_byte_data(ps->i2c, 0x40,
 			ps5170_ORIENTATION_FLIP);
