@@ -321,21 +321,21 @@ static bool eusb2_repeater_getcid(struct eusb2_repeater *rptr)
 	/* Read CHIP id, it should be 0x22 and 0x32 */
 	ret = i2c_smbus_read_byte_data(rptr->i2c, CHIP_ID_1);
 	if (ret < 0) {
-		dev_info(rptr->dev, "NXP Repeater i2c read chip id fail.\n");
+		dev_dbg(rptr->dev, "NXP Repeater i2c read chip id fail.\n");
 		return false;
 	}
 	val = (u8)ret << 8;
 
 	ret = i2c_smbus_read_byte_data(rptr->i2c, CHIP_ID_0);
 	if (ret < 0) {
-		dev_info(rptr->dev, "NXP Repeater i2c read chip id fail.\n");
+		dev_dbg(rptr->dev, "NXP Repeater i2c read chip id fail.\n");
 		return false;
 	}
 
 	val += (u8)ret;
 
 	if (val != NXP_REPEATER_CID) {
-		dev_info(rptr->dev, "NXP Repeater CID is wrong: 0x%x\n", val);
+		dev_dbg(rptr->dev, "NXP Repeater CID is wrong: 0x%x\n", val);
 		return false;
 	}
 
@@ -458,15 +458,15 @@ static int eusb2_repeater_probe(struct i2c_client *client)
 	}
 
 	if (eusb2_repeater_getcid(rptr) == false) {
-		dev_info(dev, "NXP Repeater get cid wrong, probe fail.\n");
-		return 0;
+		dev_dbg(dev, "NXP Repeater get cid wrong, probe fail.\n");
+		return -ENODEV;
 	}
 
 	eusb2_rptr_prop_parse(rptr);
 
 	rptr->phy = devm_phy_create(dev, np, &eusb2_repeater_ops);
 	if (IS_ERR(rptr->phy)) {
-		dev_info(dev, "failed to create PHY: %d\n", ret);
+		dev_err(dev, "failed to create PHY: %ld\n", PTR_ERR(rptr->phy));
 		return PTR_ERR(rptr->phy);
 	}
 
@@ -485,7 +485,7 @@ static void eusb2_repeater_remove(struct i2c_client *client)
 {
 	struct eusb2_repeater *rptr = i2c_get_clientdata(client);
 
-	if (!rptr)
+	if (!rptr || !rptr->phy)
 		return;
 
 	eusb2_repeater_exit(rptr->phy);
