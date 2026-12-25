@@ -384,8 +384,8 @@ static int swpm_dsu_pmu_enable(int enable)
 			event = perf_event_create_kernel_counter(
 				&dsu_cycle_event_attr, 0, NULL, dummy_handler, NULL);
 			if (IS_ERR(event)) {
-				pr_notice("create dsu_cycle error (%d)\n",
-					  (int)PTR_ERR(event));
+				pr_debug("create dsu_cycle error (%d)\n",
+					 (int)PTR_ERR(event));
 				goto FAIL;
 			}
 			dsu_cycle_events = event;
