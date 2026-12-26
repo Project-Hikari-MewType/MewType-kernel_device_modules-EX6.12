@@ -692,8 +692,8 @@ void fsm_ee_cmd_deinit(enum CCCI_FSM_COMMAND cmd_id)
 #if IS_ENABLED(CONFIG_DEVICE_MODULES_MTK_DEVAPC)
 		if (atomic_read(&md_dapc_ke_occurred) && atomic_read(&en_flight_timeout)) {
 			CCCI_ERROR_LOG(0, FSM,
-				"md_dapc_ke_occurred and en_flight_timeout, bug_on\n");
-			BUG_ON(1);
+				"md_dapc_ke_occurred and en_flight_timeout during stop\n");
+			atomic_set(&en_flight_timeout, 0);
 		}
 #endif
 		break;
