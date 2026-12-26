@@ -1702,13 +1702,12 @@ static int scp_reserve_memory_ioremap(struct platform_device *pdev)
 	const char *mem_key;
 	unsigned int scp_mem_num = 0;
 	unsigned int i, m_idx, m_size, m_alignment;
-	int ret;
+	int ret, count;
 
 	if (num != NUMS_MEM_ID) {
 		pr_notice("[SCP] number of entries of reserved memory %u / %u\n",
 			num, NUMS_MEM_ID);
-		BUG_ON(1);
-		return -1;
+		return -EINVAL;
 	}
 	/* Get reserved memory */
 	ret = of_property_read_string(pdev->dev.of_node, "scp-mem-key",
@@ -1740,24 +1739,25 @@ static int scp_reserve_memory_ioremap(struct platform_device *pdev)
 		(unsigned int)scp_mem_size);
 
 	if ((scp_mem_base_phys >= (0x90000000ULL)) ||
-			 (scp_mem_base_phys <= 0x0)) {
+			 (scp_mem_base_phys <= 0x0) || !scp_mem_size) {
 		/* The scp remapped region is fixed, only
 		 * 0x4000_0000ULL ~ 0x8FFF_FFFFULL is accessible.
 		 */
-		pr_notice("[SCP] Error: Wrong Address (0x%llx)\n",
-			    (uint64_t)scp_mem_base_phys);
-		BUG_ON(1);
-		return -1;
+		pr_notice("[SCP] Error: Wrong Address (0x%llx) size 0x%llx\n",
+			    (uint64_t)scp_mem_base_phys, (uint64_t)scp_mem_size);
+		return -EINVAL;
 	}
 
 	/* Set reserved memory table */
-	scp_mem_num = of_property_count_u32_elems(
-				pdev->dev.of_node,
-				"scp-mem-tbl")
-				/ MEMORY_TBL_ELEM_NUM;
-	if (scp_mem_num <= 0) {
-		pr_notice("[SCP] scp-mem-tbl not found\n");
+	count = of_property_count_u32_elems(pdev->dev.of_node,
+					    "scp-mem-tbl");
+	if (count <= 0 || count % MEMORY_TBL_ELEM_NUM) {
+		pr_notice("[SCP] invalid scp-mem-tbl (%d)\n", count);
 		scp_mem_num = 0;
+		if (count < 0)
+			count = 0;
+	} else {
+		scp_mem_num = count / MEMORY_TBL_ELEM_NUM;
 	}
 
 	for (i = 0; i < scp_mem_num; i++) {
@@ -1766,12 +1766,12 @@ static int scp_reserve_memory_ioremap(struct platform_device *pdev)
 				i * MEMORY_TBL_ELEM_NUM,
 				&m_idx);
 		if (ret) {
-			pr_notice("Cannot get memory index(%d)\n", i);
-			return -1;
+			pr_notice("Cannot get memory index(%u)\n", i);
+			return -EINVAL;
 		}
 
 		if (m_idx >= NUMS_MEM_ID) {
-			pr_notice("[SCP] skip unexpected index, %d\n", m_idx);
+			pr_notice("[SCP] skip unexpected index, %u\n", m_idx);
 			continue;
 		}
 
@@ -1787,8 +1787,8 @@ static int scp_reserve_memory_ioremap(struct platform_device *pdev)
 					&m_size);
 		}
 		if (ret) {
-			pr_notice("Cannot get memory size(%d)\n", i);
-			return -1;
+			pr_notice("Cannot get memory size(%u)\n", i);
+			return -EINVAL;
 		}
 
 		/* Probe memory alignment of feature that user register */
@@ -1797,28 +1797,46 @@ static int scp_reserve_memory_ioremap(struct platform_device *pdev)
 				(i * MEMORY_TBL_ELEM_NUM) + 2,
 				&m_alignment);
 		if (ret) {
-			pr_notice("Cannot get memory alignment(%d)\n", i);
-			return -1;
+			pr_notice("Cannot get memory alignment(%u)\n", i);
+			return -EINVAL;
+		}
+		if (m_alignment && (m_alignment & (m_alignment - 1))) {
+			pr_notice("[SCP] invalid alignment 0x%x\n", m_alignment);
+			return -EINVAL;
 		}
 
 		scp_reserve_mblock[m_idx].size = m_size;
 		scp_reserve_mblock[m_idx].alignment = m_alignment;
-		pr_notice("@@@@ reserved: <%d  %x  %x>\n", m_idx, m_size, m_alignment);
+		pr_notice("@@@@ reserved: <%u  %x  %x>\n", m_idx, m_size, m_alignment);
 	}
 
-	scp_mem_base_virt = (phys_addr_t)(size_t)ioremap_wc(scp_mem_base_phys,
+	scp_mem_base_virt = (phys_addr_t)(uintptr_t)ioremap_wc(scp_mem_base_phys,
 		scp_mem_size);
+	if (!scp_mem_base_virt) {
+		pr_notice("[SCP] ioremap_wc failed for 0x%llx size 0x%llx\n",
+			(uint64_t)scp_mem_base_phys, (uint64_t)scp_mem_size);
+		return -ENOMEM;
+	}
 	pr_debug("[SCP] rsrv_phy_base = 0x%llx, len:0x%llx\n",
 		(uint64_t)scp_mem_base_phys, (uint64_t)scp_mem_size);
 	pr_debug("[SCP] rsrv_vir_base = 0x%llx, len:0x%llx\n",
 		(uint64_t)scp_mem_base_virt, (uint64_t)scp_mem_size);
 
 	for (id = 0; id < NUMS_MEM_ID; id++) {
+		phys_addr_t aligned_size = accumlate_memory_size;
+
 		if (scp_reserve_mblock[id].alignment) {
-			accumlate_memory_size = (accumlate_memory_size +
+			aligned_size = (accumlate_memory_size +
 					scp_reserve_mblock[id].alignment - 1)
-				& ~(scp_reserve_mblock[id].alignment - 1);
+				& ~((phys_addr_t)scp_reserve_mblock[id].alignment - 1);
 		}
+		if (aligned_size > scp_mem_size ||
+		    scp_reserve_mblock[id].size > scp_mem_size - aligned_size) {
+			pr_err("[SCP] reserved memory table exceeds reserved region\n");
+			ret = -EINVAL;
+			goto err_unmap;
+		}
+		accumlate_memory_size = aligned_size;
 		scp_reserve_mblock[id].start_phys = scp_mem_base_phys +
 			accumlate_memory_size;
 		scp_reserve_mblock[id].start_virt = scp_mem_base_virt +
@@ -1831,9 +1849,6 @@ static int scp_reserve_memory_ioremap(struct platform_device *pdev)
 			(uint64_t)scp_reserve_mblock[id].size);
 #endif  // DEBUG
 	}
-#if IS_ENABLED(CONFIG_MTK_TINYSYS_SCP_DEBUG_SUPPORT)
-	BUG_ON(accumlate_memory_size > scp_mem_size);
-#endif
 #ifdef DEBUG
 	for (id = 0; id < NUMS_MEM_ID; id++) {
 		uint64_t start_phys = (uint64_t)scp_get_reserve_mem_phys(id);
@@ -1847,6 +1862,12 @@ static int scp_reserve_memory_ioremap(struct platform_device *pdev)
 	}
 #endif  // DEBUG
 	return 0;
+
+err_unmap:
+	iounmap((void __iomem *)(uintptr_t)scp_mem_base_virt);
+	scp_mem_base_virt = 0;
+	memset(scp_reserve_mblock, 0, sizeof(scp_reserve_mblock));
+	return ret;
 }
 #endif
 
