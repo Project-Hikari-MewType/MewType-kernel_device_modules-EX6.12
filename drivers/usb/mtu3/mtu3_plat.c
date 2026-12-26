@@ -1853,23 +1853,9 @@ static struct platform_driver mtu3_driver = {
 	},
 };
 
-static int mtu3_init_thread(void *data)
-{
-	return platform_driver_register(&mtu3_driver);
-}
-
 static int __init mtu3_init(void)
 {
-	struct task_struct *mtu3_init_task = NULL;
-
-	mtu3_init_task = kthread_run(mtu3_init_thread, NULL, "mtu3_init_thread");
-
-	if (!mtu3_init_task) {
-		pr_info("mtu3_init_thread start fail!\n");
-		return -ENOMEM;
-	}
-
-	return 0;
+	return platform_driver_register(&mtu3_driver);
 }
 module_init(mtu3_init);
 
