@@ -205,6 +205,13 @@ struct provider_clk *get_all_provider_clks(bool is_internal)
 				else if (IS_ERR_OR_NULL(ck))
 					continue;
 
+				/* Keep the last slot as a NULL terminator for all callers. */
+				if (n >= MAX_CLK_NUM - 1) {
+					pr_notice("[clkchk] %s: temp_clks reaches max size.\n", __func__);
+					clk_put(ck);
+					break;
+				}
+
 				temp_clks[n].ck = ck;
 				temp_clks[n].ck_name = __clk_get_name(ck);
 				temp_clks[n].idx = i;
@@ -212,14 +219,9 @@ struct provider_clk *get_all_provider_clks(bool is_internal)
 				setup_provider_clk(&temp_clks[n]);
 
 				++n;
-
-				if (n == MAX_CLK_NUM) {
-					pr_notice("[clkchk] %s: temp_clks exceeds max size.\n", __func__);
-					BUG_ON(1);
-				}
 			}
 		}
-	} while (node != NULL && n < MAX_CLK_NUM);
+	} while (node != NULL && n < MAX_CLK_NUM - 1);
 
 	return temp_clks;
 }
@@ -265,6 +267,12 @@ int pwr_hw_is_on(enum PWR_STA_TYPE type, s32 val)
 {
 	u32 *pval = read_spm_pwr_status_array();
 	u32 sta = 0;
+
+	if (type >= STA_NUM)
+		return 0;
+
+	if (type != PWR_CON_STA && IS_ERR_OR_NULL(pval))
+		return 0;
 
 	if (type == PWR_STA) {
 		if ((pval[PWR_STA] & val) != val &&
@@ -404,7 +412,7 @@ static void dump_enabled_clks(struct provider_clk *pvdck)
 
 	p_name = clk_hw_get_name(c_hw);
 	comp_name = clk_hw_get_name(p_hw);
-	while (strcmp(comp_name, "clk26m")) {
+	while (comp_name && strcmp(comp_name, "clk26m")) {
 		p_name = clk_hw_get_name(p_hw);
 		p_hw = clk_hw_get_parent(p_hw);
 		if (IS_ERR_OR_NULL(p_hw))
@@ -412,8 +420,12 @@ static void dump_enabled_clks(struct provider_clk *pvdck)
 
 		comp_name = clk_hw_get_name(p_hw);
 	}
+	if (!comp_name)
+		return;
 
 	pll_names = clkchk_ops->get_off_pll_names();
+	if (!pll_names)
+		return;
 	for (; *pll_names != NULL && p_name != NULL; pll_names++) {
 		if (!strncmp(p_name, *pll_names, PLL_LEN)) {
 			p_hw = clk_hw_get_parent(c_hw);
@@ -444,17 +456,20 @@ static bool __check_pll_off(const char * const *name)
 
 		pr_notice("suspend warning[0m: %s is on\n", *name);
 
-		if (check_bypass_status) {
+		if (check_bypass_status && clkchk_ops &&
+		    clkchk_ops->get_bypass_pll_name) {
 			bool bypass_name_is_equal = false;
 			const char * const *bypass_name;
 
 			bypass_name = clkchk_ops->get_bypass_pll_name();
-			for (; *bypass_name != NULL; bypass_name++)
-				if (!strcmp(*bypass_name, *name)) {
-					bypass_name_is_equal = true;
-					pr_notice("clk-chk bypass %s\n", (char*)bypass_name);
-					continue;
-				}
+			if (bypass_name) {
+				for (; *bypass_name != NULL; bypass_name++)
+					if (!strcmp(*bypass_name, *name)) {
+						bypass_name_is_equal = true;
+						pr_notice("clk-chk bypass %s\n", *bypass_name);
+						continue;
+					}
+			}
 			if (bypass_name_is_equal)
 				continue;
 		}
@@ -531,24 +546,25 @@ static void warn_vcore(int opp, const char *clk_name, int rate, int id)
 	vf_opp = clkchk_ops->get_vf_opp(id, opp);
 	if ((opp >= 0) && (id >= 0) && (vf_opp > 0) &&
 			((rate/1000) > vf_opp)) {
-		pr_notice("%s Choose %d FAIL!!!![MAX(%d/%d): %d]\r\n",
+		pr_err("%s Choose %d FAIL!!!![MAX(%d/%d): %d]\r\n",
 				clk_name, rate/1000, id, opp,
 				vf_opp);
-
-		BUG_ON(1);
 	}
 }
 
 static int mtk_mux2id(const char **mux_name)
 {
-	int i = 0;
+	u32 vf_num, i;
 
-	if (!clkchk_ops || !clkchk_ops->get_vf_name
-			|| !clkchk_ops->get_vf_num)
+	if (!mux_name || !*mux_name || !clkchk_ops ||
+	    !clkchk_ops->get_vf_name || !clkchk_ops->get_vf_num)
 		return -EINVAL;
 
-	for (i = 0; clkchk_ops->get_vf_num(); i++) {
-		if (strcmp(*mux_name, clkchk_ops->get_vf_name(i)) == 0)
+	vf_num = clkchk_ops->get_vf_num();
+	for (i = 0; i < vf_num; i++) {
+		const char *vf_name = clkchk_ops->get_vf_name(i);
+
+		if (vf_name && strcmp(*mux_name, vf_name) == 0)
 			return i;
 	}
 

@@ -3218,8 +3218,8 @@ static struct mtk_vf vf_table[] = {
 static const char *get_vf_name(int id)
 {
 #if CHECK_VCORE_FREQ
-	if (id < 0) {
-		pr_err("[%s]Negative index detected\n", __func__);
+	if (id < 0 || id >= (int)ARRAY_SIZE(vf_table) - 1) {
+		pr_err("[%s]Invalid index %d detected\n", __func__, id);
 		return NULL;
 	}
 
@@ -3233,8 +3233,10 @@ static const char *get_vf_name(int id)
 static int get_vf_opp(int id, int opp)
 {
 #if CHECK_VCORE_FREQ
-	if (id < 0 || opp < 0) {
-		pr_err("[%s]Negative index detected\n", __func__);
+	if (id < 0 || id >= (int)ARRAY_SIZE(vf_table) - 1 ||
+	    opp < 0 || opp >= (int)ARRAY_SIZE(vf_table[0].freq_table)) {
+		pr_err("[%s]Invalid index id=%d opp=%d detected\n",
+		       __func__, id, opp);
 		return 0;
 	}
 
