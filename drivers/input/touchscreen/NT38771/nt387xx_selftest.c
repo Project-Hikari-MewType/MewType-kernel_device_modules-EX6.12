@@ -81,48 +81,58 @@ static const struct {
 	{ "PS_Config_Digital_Diff_Test_Frame:", &PS_Config_Digital_Diff_Test_Frame, 1 },
 };
 
-static int nvt_parse_mp_csv_array(char **cursor, const char *name,
+#define NVT_MP_CSV_LINE_SIZE 449
+
+static int nvt_parse_mp_csv_array(char *data, size_t size, const char *name,
 				 int32_t *values, int columns, int rows)
 {
-	char *line, *p, *token, *next;
+	char *line, *cursor, *end, *line_end, *p, *token, *next;
 	int row, column;
 	size_t len;
 	int ret = -EINVAL;
 
 	if (!columns || !rows)
 		return -EINVAL;
-	line = kmalloc(449, GFP_KERNEL);
+	line = kmalloc(NVT_MP_CSV_LINE_SIZE, GFP_KERNEL);
 	if (!line)
 		return -ENOMEM;
-	p = strstr(*cursor, name);
+	end = data + size;
+	p = strnstr(data, name, size);
 	if (!p)
 		goto out;
-	*cursor = p;
+	cursor = p;
 	for (row = 0; row < rows; row++) {
-		while (**cursor != '\n')
-			(*cursor)++;
-		(*cursor)++;
-		memset(line, 0, 449);
+		while (cursor < end && *cursor != '\n')
+			cursor++;
+		if (cursor >= end)
+			goto out;
+		cursor++;
 		len = 0;
-		do {
-			BUG_ON(len >= 448);
-			line[len] = (*cursor)[len];
-			len++;
-		} while ((*cursor)[len] != '\r' && (*cursor)[len] != '\n');
+		line_end = cursor;
+		while (line_end < end && *line_end != '\r' &&
+		       *line_end != '\n') {
+			if (len >= NVT_MP_CSV_LINE_SIZE - 1)
+				goto out;
+			line[len++] = *line_end++;
+		}
 		line[len] = '\0';
 		next = line;
 		column = 0;
 		while ((token = strsep(&next, ", \t\r")) != NULL) {
 			if (!*token)
 				continue;
-			/* Stock checks the column count after writing the row. */
-			values[row * columns + column++] = simple_strtol(token, NULL, 10);
+			if (column >= columns) {
+				ret = -1;
+				goto out;
+			}
+			values[row * columns + column++] =
+				simple_strtol(token, NULL, 10);
 		}
 		if (column != columns) {
 			ret = -1;
 			goto out;
 		}
-		*cursor += len;
+		cursor = line_end;
 	}
 	ret = 0;
 out:
@@ -132,30 +142,33 @@ out:
 
 static int nvt_parse_mp_csv(char *data, size_t size)
 {
-	char *cursor = data, *p, *end;
+	char *cursor, *p, *line_end, *comma, *end;
 	int i, ret, columns, rows;
 
+	if (!data || !size)
+		return 0;
+	end = data + size;
 	for (i = 0; i < ARRAY_SIZE(nvt_mp_criteria_items); i++) {
 		const char *name = nvt_mp_criteria_items[i].name;
 		void *value = nvt_mp_criteria_items[i].value;
 		u8 type = nvt_mp_criteria_items[i].type;
 
-		if (!cursor || cursor >= data + size)
-			return 0;
-		cursor = data;
 		if (type == 0 || type == 1) {
-			p = strstr(cursor, name);
+			p = strnstr(data, name, size);
 			if (!p)
 				return -1;
-			while (*p != '\n')
-				p++;
-			cursor = p + 1;
+			line_end = memchr(p, '\n', end - p);
+			if (!line_end)
+				return -1;
+			cursor = line_end + 1;
 			if (type == 0) {
-				end = strchr(cursor, ',');
-				if (!end)
+				comma = memchr(cursor, ',', end - cursor);
+				if (!comma)
 					return -1;
-				memcpy(value, cursor, end - cursor);
-				((char *)value)[end - cursor] = '\0';
+				if (comma - cursor >= sizeof(Limit_Version))
+					return -1;
+				memcpy(value, cursor, comma - cursor);
+				((char *)value)[comma - cursor] = '\0';
 			} else {
 				sscanf(cursor, "%d,", (int32_t *)value);
 			}
@@ -170,19 +183,32 @@ static int nvt_parse_mp_csv(char *data, size_t size)
 				continue;
 			columns = type == 3 ? ts->pen_x_num_x : ts->pen_y_num_x;
 			rows = type == 3 ? ts->pen_x_num_y : ts->pen_y_num_y;
+			if (columns <= 0 || rows <= 0 ||
+			    (u32)columns * rows > PEN_X_Y_DIMENSION_MAX)
+				return -1;
 			break;
 		case 5:
 			rows = 1;
+			if (columns <= 0 || columns > X_Y_MAX)
+				return -1;
 			break;
 		case 6:
 			columns = 1;
+			if (rows <= 0 || rows > X_Y_MAX)
+				return -1;
 			break;
 		case 7:
 			columns = 4;
 			rows = 1;
 			break;
+		default:
+			if (columns <= 0 || rows <= 0 ||
+			    columns > X_Y_MAX || rows > X_Y_MAX)
+				return -1;
+			break;
 		}
-		ret = nvt_parse_mp_csv_array(&cursor, name, value, columns, rows);
+		ret = nvt_parse_mp_csv_array(data, size, name, value,
+					     columns, rows);
 		if (ret < 0)
 			return -1;
 	}
