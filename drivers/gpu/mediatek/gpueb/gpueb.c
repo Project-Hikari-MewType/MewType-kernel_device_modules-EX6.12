@@ -230,13 +230,24 @@ static int __gpueb_pdrv_probe(struct platform_device *pdev)
 		gpueb_log_i(GPUEB_TAG, "ipi init fail");
 
 	ret = gpueb_reserved_mem_init(pdev);
-	if (ret != 0)
-		gpueb_log_i(GPUEB_TAG, "reserved mem init fail");
+	if (ret != 0) {
+		gpueb_log_i(GPUEB_TAG, "reserved mem init fail, ret=%d", ret);
+		goto err;
+	}
 
 	of_property_read_u32(pdev->dev.of_node, "gpueb-logger-support",
 			&gpueb_logger_support);
 	if (gpueb_logger_support == 1) {
+		if (gpueb_get_reserve_mem_virt(0) == 0 ||
+		    gpueb_get_reserve_mem_size(0) == 0) {
+			gpueb_log_i(GPUEB_TAG, "logger reserve memory unavailable");
+			goto err;
+		}
 		gpueb_logger_workqueue = create_singlethread_workqueue("GPUEB_LOG_WQ");
+		if (!gpueb_logger_workqueue) {
+			gpueb_log_i(GPUEB_TAG, "logger workqueue create fail");
+			goto err;
+		}
 		if (gpueb_logger_init(pdev,
 				gpueb_get_reserve_mem_virt(0),
 				gpueb_get_reserve_mem_size(0)) == -1) {

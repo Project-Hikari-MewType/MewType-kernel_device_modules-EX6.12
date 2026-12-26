@@ -135,108 +135,146 @@ int gpueb_reserved_mem_init(struct platform_device *pdev)
 	struct device_node *of_gpueb = pdev->dev.of_node;
 	unsigned int i, m_idx, m_size;
 	phys_addr_t accumlate_memory_size = 0;
-	int ret;
+	int ret, count;
 
 	of_property_read_u64(of_gpueb, "gpueb_mem_addr", &gpueb_mem_base_phys);
 	of_property_read_u64(of_gpueb, "gpueb_mem_size", &gpueb_mem_size);
 
 	if (!gpueb_mem_base_phys || !gpueb_mem_size) {
 		gpueb_log_d(GPUEB_TAG, "invalid gpueb_mem_base_phys (0x%llx), gpueb_mem_size (%llx)",
-			gpueb_mem_base_phys, gpueb_mem_size);
+			(u64)gpueb_mem_base_phys, (u64)gpueb_mem_size);
 		return -EINVAL;
 	}
 
 	gpueb_log_d(GPUEB_TAG, "base_phys = 0x%llx, size = 0x%llx",
-		gpueb_mem_base_phys, gpueb_mem_size);
+		(u64)gpueb_mem_base_phys, (u64)gpueb_mem_size);
 
 	if ((gpueb_mem_base_phys >= 0x800000000ULL) || (gpueb_mem_base_phys < 0x40000000ULL)) {
 		/*
 		 * The gpueb remapped region is fixed, only
 		 * 0x4000_0000 ~ 0x7_FFFF_FFFF is accessible.
 		 */
-		gpueb_log_d(GPUEB_TAG, "Error: Wrong Address (0x%llx)", gpueb_mem_base_phys);
-		BUG_ON(1);
-		return -1;
+		gpueb_log_d(GPUEB_TAG, "Error: Wrong Address (0x%llx)", (u64)gpueb_mem_base_phys);
+		return -EINVAL;
 	}
 
 	// Set reserved memory table
-	gpueb_mem_num = of_property_count_u32_elems(
-			pdev->dev.of_node,
-			"gpueb-mem-table")
-			/ MEMORY_TBL_ELEM_NUM;
-	if (gpueb_mem_num <= 0) {
-		gpueb_log_d(GPUEB_TAG, "gpueb-mem-table not found");
+	count = of_property_count_u32_elems(of_gpueb, "gpueb-mem-table");
+	if (count <= 0 || count % MEMORY_TBL_ELEM_NUM) {
+		gpueb_log_d(GPUEB_TAG, "invalid gpueb-mem-table (%d)", count);
 		gpueb_mem_num = 0;
+		return -EINVAL;
+	}
+	gpueb_mem_num = count / MEMORY_TBL_ELEM_NUM;
+	if (gpueb_mem_num > ARRAY_SIZE(gpueb_reserve_mblock_ary_name)) {
+		gpueb_log_d(GPUEB_TAG, "gpueb-mem-table too large (%u)", gpueb_mem_num);
+		gpueb_mem_num = 0;
+		return -EINVAL;
 	}
 
 	// Get reserved mblock name
-	ret = of_property_read_string_array(pdev->dev.of_node,
+	ret = of_property_read_string_array(of_gpueb,
 			"gpueb-mem-name-table",
 			gpueb_reserve_mblock_ary_name,
 			gpueb_mem_num);
-	if (ret < 0) {
-		gpueb_log_d(GPUEB_TAG, "gpueb-mem-name-table not found");
-		return -1;
+	if (ret < 0 || ret != (int)gpueb_mem_num) {
+		gpueb_log_d(GPUEB_TAG, "invalid gpueb-mem-name-table (%d/%u)",
+			ret, gpueb_mem_num);
+		gpueb_mem_num = 0;
+		return -EINVAL;
 	}
-
 	for (i = 0; i < gpueb_mem_num; i++) {
+		if (!gpueb_reserve_mblock_ary_name[i]) {
+			gpueb_log_d(GPUEB_TAG, "missing gpueb mem name[%u]", i);
+			gpueb_mem_num = 0;
+			return -EINVAL;
+		}
 		gpueb_log_d(GPUEB_TAG, "gpueb_reserve_mblock_ary_name[%d] = %s",
 			i, gpueb_reserve_mblock_ary_name[i]);
 	}
 
-	gpueb_reserve_mblock_ary = vzalloc(sizeof(struct gpueb_reserve_mblock) * gpueb_mem_num);
+	gpueb_reserve_mblock_ary = vzalloc(array_size(sizeof(struct gpueb_reserve_mblock),
+						      gpueb_mem_num));
+	if (!gpueb_reserve_mblock_ary) {
+		gpueb_log_d(GPUEB_TAG, "vzalloc reserve block array failed");
+		gpueb_mem_num = 0;
+		return -ENOMEM;
+	}
 
 	for (i = 0; i < gpueb_mem_num; i++) {
 		// Get reserved block's ID
-		ret = of_property_read_u32_index(pdev->dev.of_node,
+		ret = of_property_read_u32_index(of_gpueb,
 				"gpueb-mem-table",
 				i * MEMORY_TBL_ELEM_NUM,
 				&m_idx);
 		if (ret) {
-			gpueb_log_d(GPUEB_TAG, "Cannot get memory index(%d)", i);
-			return -1;
+			gpueb_log_d(GPUEB_TAG, "Cannot get memory index(%u)", i);
+			ret = -EINVAL;
+			goto err_free;
 		}
-		gpueb_reserve_mblock_ary[m_idx].num = m_idx;
+		if (m_idx >= gpueb_mem_num) {
+			gpueb_log_d(GPUEB_TAG, "Invalid memory index %u (num %u)",
+				m_idx, gpueb_mem_num);
+			ret = -EINVAL;
+			goto err_free;
+		}
 
 		// Get reserved block's size
-		ret = of_property_read_u32_index(pdev->dev.of_node,
+		ret = of_property_read_u32_index(of_gpueb,
 				"gpueb-mem-table",
 				(i * MEMORY_TBL_ELEM_NUM) + 1,
 				&m_size);
 		if (ret) {
-			gpueb_log_d(GPUEB_TAG, "Cannot get memory size(%d)", i);
-			return -1;
+			gpueb_log_d(GPUEB_TAG, "Cannot get memory size(%u)", i);
+			ret = -EINVAL;
+			goto err_free;
 		}
 
-		if (m_idx >= gpueb_mem_num) {
-			gpueb_log_d(GPUEB_TAG, "Skip unexpected index, %d", m_idx);
-			continue;
-		}
-
+		gpueb_reserve_mblock_ary[m_idx].num = m_idx;
 		gpueb_reserve_mblock_ary[m_idx].size = m_size;
-		gpueb_log_d(GPUEB_TAG, "Reserved block <%d  %d>", m_idx, m_size);
+		gpueb_log_d(GPUEB_TAG, "Reserved block <%u  %u>", m_idx, m_size);
 	}
 
 	// Transfer physical address to virtual address
-	gpueb_mem_base_virt = (phys_addr_t)(size_t)ioremap_wc(
+	gpueb_mem_base_virt = (phys_addr_t)(uintptr_t)ioremap_wc(
 			gpueb_mem_base_phys, gpueb_mem_size);
+	if (!gpueb_mem_base_virt) {
+		gpueb_log_d(GPUEB_TAG, "ioremap_wc failed for 0x%llx size 0x%llx",
+			(u64)gpueb_mem_base_phys, (u64)gpueb_mem_size);
+		ret = -ENOMEM;
+		goto err_free;
+	}
 	gpueb_log_d(GPUEB_TAG, "Reserved phy_base = 0x%llx, len:0x%llx, Reserved virt_base = 0x%llx",
-		gpueb_mem_base_phys, gpueb_mem_size, gpueb_mem_base_virt);
+		(u64)gpueb_mem_base_phys, (u64)gpueb_mem_size, (u64)gpueb_mem_base_virt);
 
 	// Init the access address for each block
 	for (i = 0; i < gpueb_mem_num; i++) {
+		if (gpueb_reserve_mblock_ary[i].size >
+		    gpueb_mem_size - accumlate_memory_size) {
+			gpueb_log_d(GPUEB_TAG,
+				"Total memory in memory table is more than reserved");
+			ret = -EINVAL;
+			goto err_unmap;
+		}
 		gpueb_reserve_mblock_ary[i].start_phys = gpueb_mem_base_phys +
 			accumlate_memory_size;
 		gpueb_reserve_mblock_ary[i].start_virt = gpueb_mem_base_virt +
 			accumlate_memory_size;
 		accumlate_memory_size += gpueb_reserve_mblock_ary[i].size;
-		gpueb_log_d(GPUEB_TAG, "Reserved block[%d] phys:0x%llx, virt:0x%llx, len:0x%llx",
-			i, gpueb_reserve_mblock_ary[i].start_phys,
-			gpueb_reserve_mblock_ary[i].start_virt, gpueb_reserve_mblock_ary[i].size);
+		gpueb_log_d(GPUEB_TAG, "Reserved block[%u] phys:0x%llx, virt:0x%llx, len:0x%llx",
+			i, (u64)gpueb_reserve_mblock_ary[i].start_phys,
+			(u64)gpueb_reserve_mblock_ary[i].start_virt,
+			(u64)gpueb_reserve_mblock_ary[i].size);
 	}
 
-	if (accumlate_memory_size > gpueb_mem_size)
-		gpueb_log_d(GPUEB_TAG, "Total memory in memory table is more than reserved");
-
 	return 0;
+
+err_unmap:
+	iounmap((void __iomem *)(uintptr_t)gpueb_mem_base_virt);
+	gpueb_mem_base_virt = 0;
+err_free:
+	vfree(gpueb_reserve_mblock_ary);
+	gpueb_reserve_mblock_ary = NULL;
+	gpueb_mem_num = 0;
+	return ret;
 }
