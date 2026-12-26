@@ -20,7 +20,7 @@
 	mi_t1_chip {
 		compatible = "mdm,mi_t1_chip";
 		gpio-count = <2>;
-		first-gpio-index = <22>;
+		first-gpio = <22>;
 		mi-t1-gpio-1 = <&pio 22 0x0>;
 		mi-t1-gpio-2 = <&pio 21 0x0>;
 		pinctrl-names = "t1_gpio_vc_all";

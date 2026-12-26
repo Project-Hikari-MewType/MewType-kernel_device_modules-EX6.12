@@ -1980,14 +1980,6 @@ bootargs_ext_fac = "cpufreq.default_governor=conservative \
 };
 /* svp end */
 
-&mt6379_auxadc_2 {
-	status = "disabled";
-};
-
-&mtk_gauge2 {
-	status = "disabled";
-};
-
 #include <dash/cust.dtsi>
 #include "mediatek/cust_k6991v2_connfem.dtsi"
 
