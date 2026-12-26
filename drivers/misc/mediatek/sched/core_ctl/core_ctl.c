@@ -794,7 +794,7 @@ void set_not_preferred_locked(int cpu, bool enable)
 		}
 	}
 
-	if (changed) {
+	if (changed && cluster) {
 		if (enable)
 			cluster->nr_not_preferred_cpus += 1;
 		else
@@ -1225,7 +1225,7 @@ int core_ctl_force_pause_request(unsigned int cpu, bool is_pause,
 	struct cluster_data *cluster;
 	unsigned int force_paused_req;
 
-	if (cpu > nr_cpu_ids)
+	if (cpu >= nr_cpu_ids)
 		return -EINVAL;
 
 	if (!cpu_online(cpu))
@@ -1255,6 +1255,9 @@ int core_ctl_force_pause_request(unsigned int cpu, bool is_pause,
 	cluster = cpu_stat->cluster;
 	force_paused_req = cpu_stat->force_pause_req;
 	spin_unlock_irqrestore(&core_ctl_state_lock, flags);
+
+	if (!cluster)
+		return -ENODEV;
 
 	if (is_pause) {
 		test_req_mask = force_paused_req | request_mask;
@@ -1382,7 +1385,7 @@ int core_ctl_set_cpu_busy_up_thres(unsigned int cid, unsigned int pct)
 {
 	struct cluster_data *cluster;
 
-	if (pct > 100 || cid > 2)
+	if (pct > 100 || cid >= num_clusters)
 		return -EINVAL;
 
 	cluster = &cluster_state[cid];
@@ -1403,7 +1406,7 @@ int core_ctl_set_cpu_busy_down_thres(unsigned int cid, unsigned int pct)
 {
 	struct cluster_data *cluster;
 
-	if (pct > 100 || cid > 2)
+	if (pct > 100 || cid >= num_clusters)
 		return -EINVAL;
 
 	cluster = &cluster_state[cid];
@@ -1424,7 +1427,7 @@ int core_ctl_set_cpu_nr_task_thres(unsigned int cid, unsigned int nr_task)
 {
 	struct cluster_data *cluster;
 
-	if (cid > 2)
+	if (cid >= num_clusters)
 		return -EINVAL;
 
 	cluster = &cluster_state[cid];
@@ -1445,7 +1448,7 @@ int core_ctl_set_cpu_rt_nr_task_thres(unsigned int cid, unsigned int rt_nr_task)
 {
 	struct cluster_data *cluster;
 
-	if (cid > 2)
+	if (cid >= num_clusters)
 		return -EINVAL;
 
 	cluster = &cluster_state[cid];
@@ -1466,7 +1469,7 @@ int core_ctl_set_cpu_active_loading_thres(unsigned int cid, unsigned int loading
 {
 	struct cluster_data *cluster;
 
-	if (loading > 100 || cid > 2)
+	if (loading > 100 || cid >= num_clusters)
 		return -EINVAL;
 
 	cluster = &cluster_state[cid];
@@ -1487,7 +1490,7 @@ int core_ctl_set_freq_min_thres(unsigned int cid, unsigned int freq)
 {
 	struct cluster_data *cluster;
 
-	if (cid > 2)
+	if (cid >= num_clusters)
 		return -EINVAL;
 
 	cluster = &cluster_state[cid];
