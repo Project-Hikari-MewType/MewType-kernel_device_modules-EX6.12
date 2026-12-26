@@ -2028,6 +2028,10 @@ static ssize_t slbc_proc_write_common(const char __user *buffer,
 	char *buf = (char *) __get_free_page(GFP_USER);
 	if (!buf)
 		return -ENOMEM;
+	if (count >= PAGE_SIZE) {
+		ret = -EINVAL;
+		goto out;
+	}
 	ret = -EFAULT;
 	if (copy_from_user(buf, buffer, count))
 		goto out;
