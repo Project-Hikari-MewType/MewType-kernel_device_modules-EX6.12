@@ -117,11 +117,14 @@ out:
 
 s32 ise_fast_call32(struct device *dev, u32 smcnr, u32 a0, u32 a1, u32 a2)
 {
-	struct trusty_state *s = platform_get_drvdata(to_platform_device(dev));
+	struct trusty_state *s;
 
-	BUG_ON(!s);
-	BUG_ON(!SMC_IS_FASTCALL(smcnr));
-	BUG_ON(SMC_IS_SMC64(smcnr));
+	if (!dev || !SMC_IS_FASTCALL(smcnr) || SMC_IS_SMC64(smcnr))
+		return SM_ERR_INVALID_PARAMETERS;
+
+	s = platform_get_drvdata(to_platform_device(dev));
+	if (!s)
+		return SM_ERR_NOT_SUPPORTED;
 
 	return smc(smcnr, a0, a1, a2);
 }
@@ -130,11 +133,14 @@ EXPORT_SYMBOL(ise_fast_call32);
 #if IS_ENABLED(CONFIG_64BIT)
 s64 trusty_fast_call64(struct device *dev, u64 smcnr, u64 a0, u64 a1, u64 a2)
 {
-	struct trusty_state *s = platform_get_drvdata(to_platform_device(dev));
+	struct trusty_state *s;
 
-	BUG_ON(!s);
-	BUG_ON(!SMC_IS_FASTCALL(smcnr));
-	BUG_ON(!SMC_IS_SMC64(smcnr));
+	if (!dev || !SMC_IS_FASTCALL(smcnr) || !SMC_IS_SMC64(smcnr))
+		return SM_ERR_INVALID_PARAMETERS;
+
+	s = platform_get_drvdata(to_platform_device(dev));
+	if (!s)
+		return SM_ERR_NOT_SUPPORTED;
 
 	return smc(smcnr, a0, a1, a2);
 }
@@ -219,10 +225,14 @@ static void trusty_std_call_cpu_idle(struct trusty_state *s)
 s32 ise_std_call32(struct device *dev, u32 smcnr, u32 a0, u32 a1, u32 a2)
 {
 	int ret;
-	struct trusty_state *s = platform_get_drvdata(to_platform_device(dev));
+	struct trusty_state *s;
 
-	BUG_ON(SMC_IS_FASTCALL(smcnr));
-	BUG_ON(SMC_IS_SMC64(smcnr));
+	if (!dev || SMC_IS_FASTCALL(smcnr) || SMC_IS_SMC64(smcnr))
+		return SM_ERR_INVALID_PARAMETERS;
+
+	s = platform_get_drvdata(to_platform_device(dev));
+	if (!s)
+		return SM_ERR_NOT_SUPPORTED;
 
 #if IS_ENABLED(CONFIG_TRUSTY)
 	ret = smc(smcnr, a0, a1, a2);
@@ -262,7 +272,13 @@ EXPORT_SYMBOL(ise_std_call32);
 
 int ise_call_notifier_register(struct device *dev, struct notifier_block *n)
 {
-	struct trusty_state *s = platform_get_drvdata(to_platform_device(dev));
+	struct trusty_state *s;
+
+	if (!dev || !n)
+		return -EINVAL;
+	s = platform_get_drvdata(to_platform_device(dev));
+	if (!s)
+		return -ENODEV;
 
 	return atomic_notifier_chain_register(&s->notifier, n);
 }
@@ -271,7 +287,13 @@ EXPORT_SYMBOL(ise_call_notifier_register);
 int ise_call_notifier_unregister(struct device *dev,
 				    struct notifier_block *n)
 {
-	struct trusty_state *s = platform_get_drvdata(to_platform_device(dev));
+	struct trusty_state *s;
+
+	if (!dev || !n)
+		return -EINVAL;
+	s = platform_get_drvdata(to_platform_device(dev));
+	if (!s)
+		return -ENODEV;
 
 	return atomic_notifier_chain_unregister(&s->notifier, n);
 }
@@ -279,7 +301,13 @@ EXPORT_SYMBOL(ise_call_notifier_unregister);
 
 int ise_notifier_register(struct device *dev, struct notifier_block *n)
 {
-	struct trusty_state *s = platform_get_drvdata(to_platform_device(dev));
+	struct trusty_state *s;
+
+	if (!dev || !n)
+		return -EINVAL;
+	s = platform_get_drvdata(to_platform_device(dev));
+	if (!s)
+		return -ENODEV;
 
 	return atomic_notifier_chain_register(&s->ise_notifier, n);
 }
@@ -288,7 +316,13 @@ EXPORT_SYMBOL(ise_notifier_register);
 int ise_notifier_unregister(struct device *dev,
 				    struct notifier_block *n)
 {
-	struct trusty_state *s = platform_get_drvdata(to_platform_device(dev));
+	struct trusty_state *s;
+
+	if (!dev || !n)
+		return -EINVAL;
+	s = platform_get_drvdata(to_platform_device(dev));
+	if (!s)
+		return -ENODEV;
 
 	return atomic_notifier_chain_unregister(&s->ise_notifier, n);
 }
@@ -305,6 +339,8 @@ ssize_t trusty_version_show(struct device *dev, struct device_attribute *attr,
 {
 	struct trusty_state *s = platform_get_drvdata(to_platform_device(dev));
 
+	if (!s || !s->version_str)
+		return -ENODEV;
 	return scnprintf(buf, PAGE_SIZE, "%s\n", s->version_str);
 }
 
@@ -312,9 +348,13 @@ DEVICE_ATTR(trusty_version, S_IRUSR, trusty_version_show, NULL);
 
 const char *ise_version_str_get(struct device *dev)
 {
-	struct trusty_state *s = platform_get_drvdata(to_platform_device(dev));
+	struct trusty_state *s;
 
-	return s->version_str;
+	if (!dev)
+		return NULL;
+	s = platform_get_drvdata(to_platform_device(dev));
+
+	return s ? s->version_str : NULL;
 }
 EXPORT_SYMBOL(ise_version_str_get);
 
@@ -358,9 +398,13 @@ err_get_size:
 
 u32 ise_get_api_version(struct device *dev)
 {
-	struct trusty_state *s = platform_get_drvdata(to_platform_device(dev));
+	struct trusty_state *s;
 
-	return s->api_version;
+	if (!dev)
+		return 0;
+	s = platform_get_drvdata(to_platform_device(dev));
+
+	return s ? s->api_version : 0;
 }
 EXPORT_SYMBOL(ise_get_api_version);
 
@@ -457,7 +501,13 @@ void ise_enqueue_nop(struct device *dev, struct trusty_nop *nop)
 {
 	unsigned long flags;
 	struct trusty_work *tw;
-	struct trusty_state *s = platform_get_drvdata(to_platform_device(dev));
+	struct trusty_state *s;
+
+	if (!dev)
+		return;
+	s = platform_get_drvdata(to_platform_device(dev));
+	if (!s || !s->nop_works || !s->nop_wq)
+		return;
 
 	preempt_disable();
 	tw = this_cpu_ptr(s->nop_works);
@@ -477,9 +527,12 @@ EXPORT_SYMBOL(ise_enqueue_nop);
 void ise_dequeue_nop(struct device *dev, struct trusty_nop *nop)
 {
 	unsigned long flags;
-	struct trusty_state *s = platform_get_drvdata(to_platform_device(dev));
+	struct trusty_state *s;
 
-	if (WARN_ON(!nop))
+	if (WARN_ON(!nop) || !dev)
+		return;
+	s = platform_get_drvdata(to_platform_device(dev));
+	if (!s)
 		return;
 
 	spin_lock_irqsave(&s->nop_lock, flags);
@@ -507,33 +560,45 @@ static int trusty_mcia_init(struct device *dev)
 
 static void notif_call_work_func(struct work_struct *work)
 {
+	if (!tstate)
+		return;
 	atomic_notifier_call_chain(&tstate->notifier, TRUSTY_CALL_RETURNED, NULL);
 }
 
 void trusty_notifier_call(void)
 {
+	if (!tstate || !notif_call_wq)
+		return;
 	queue_work(notif_call_wq, &notif_call_work);
 }
 EXPORT_SYMBOL(trusty_notifier_call);
 
 static void ise_notif_call_work_func(struct work_struct *work)
 {
+	if (!tstate)
+		return;
 	atomic_notifier_call_chain(&tstate->ise_notifier, TRUSTY_CALL_RETURNED, NULL);
 }
 
 void ise_notifier_call(void)
 {
+	if (!tstate || !ise_notif_call_wq)
+		return;
 	queue_work(ise_notif_call_wq, &ise_notif_call_work);
 }
 EXPORT_SYMBOL(ise_notifier_call);
 
 static void ise_check_vqs_work_func(struct work_struct *work)
 {
+	if (!tstate)
+		return;
 	atomic_notifier_call_chain(&tstate->ise_notifier, TRUSTY_CALL_CHECK_VQS, NULL);
 }
 
 void ise_check_vqs_call(void)
 {
+	if (!tstate || !ise_notif_call_wq)
+		return;
 	queue_work(ise_notif_call_wq, &ise_check_vqs_work);
 }
 EXPORT_SYMBOL(ise_check_vqs_call);
@@ -581,8 +646,13 @@ static int trusty_probe(struct platform_device *pdev)
 	gshm.paddr = res.a1;
 	gshm.mem_size = res.a2;
 	/* PROT_NORMAL_NC, normal uncached memory */
+	if (!gshm.mem_size) {
+		dev_err(&pdev->dev, "Invalid shm memory region size\n");
+		ret = -EINVAL;
+		goto err_mem;
+	}
 	gshm.vaddr = ioremap_wc(gshm.paddr, gshm.mem_size);
-	if (IS_ERR(gshm.vaddr)) {
+	if (!gshm.vaddr || IS_ERR(gshm.vaddr)) {
 		dev_err(&pdev->dev, "Failed to map shm memory region: 0x%lx\n", res.a1);
 		ret = -EINVAL;
 		goto err_mem;
@@ -658,16 +728,11 @@ static int trusty_probe(struct platform_device *pdev)
 		INIT_WORK(&tw->work, work_func);
 	}
 
-	ret = of_platform_populate(pdev->dev.of_node, NULL, NULL, &pdev->dev);
-	if (ret < 0) {
-		dev_err(&pdev->dev, "Failed to add children: %d\n", ret);
-		goto err_add_children;
-	}
-
 	tstate = s;
 
 	notif_call_wq = alloc_workqueue("trusty-notif-call-wq", WQ_UNBOUND, 0);
 	if (!notif_call_wq) {
+		ret = -ENODEV;
 		dev_err(&pdev->dev, "Failed to create trusty-notif-call-wq\n");
 		goto err_create_trusty_wq;
 	}
@@ -675,11 +740,18 @@ static int trusty_probe(struct platform_device *pdev)
 
 	ise_notif_call_wq = alloc_workqueue("ise-notif-call-wq", WQ_UNBOUND, 0);
 	if (!ise_notif_call_wq) {
+		ret = -ENODEV;
 		dev_err(&pdev->dev, "Failed to create ise-notif-call-wq\n");
 		goto err_create_ise_wq;
 	}
 	INIT_WORK(&ise_notif_call_work, ise_notif_call_work_func);
 	INIT_WORK(&ise_check_vqs_work, ise_check_vqs_work_func);
+
+	ret = of_platform_populate(pdev->dev.of_node, NULL, NULL, &pdev->dev);
+	if (ret < 0) {
+		dev_err(&pdev->dev, "Failed to add children: %d\n", ret);
+		goto err_add_children;
+	}
 
 #if IS_ENABLED(CONFIG_TRUSTONIC_TEE_SUPPORT)
 	ret = trusty_dci_init();
@@ -689,10 +761,15 @@ static int trusty_probe(struct platform_device *pdev)
 
 	return 0;
 
+err_add_children:
+	device_for_each_child(&pdev->dev, NULL, trusty_remove_child);
+	destroy_workqueue(ise_notif_call_wq);
+	ise_notif_call_wq = NULL;
 err_create_ise_wq:
 	destroy_workqueue(notif_call_wq);
+	notif_call_wq = NULL;
 err_create_trusty_wq:
-err_add_children:
+	tstate = NULL;
 	for_each_possible_cpu(cpu) {
 		struct trusty_work *tw = per_cpu_ptr(s->nop_works, cpu);
 
@@ -711,7 +788,6 @@ err_api_version:
 		device_remove_file(&pdev->dev, &dev_attr_trusty_version);
 		kfree(s->version_str);
 	}
-	device_for_each_child(&pdev->dev, NULL, trusty_remove_child);
 	mutex_destroy(&s->smc_lock);
 err_shm_init_pool:
 err_mem:
@@ -726,10 +802,20 @@ static void trusty_remove(struct platform_device *pdev)
 	//unsigned int cpu;
 	struct trusty_state *s = platform_get_drvdata(pdev);
 
+	if (!s)
+		return;
+
 	device_for_each_child(&pdev->dev, NULL, trusty_remove_child);
 
-	destroy_workqueue(ise_notif_call_wq);
-	destroy_workqueue(notif_call_wq);
+	if (ise_notif_call_wq) {
+		destroy_workqueue(ise_notif_call_wq);
+		ise_notif_call_wq = NULL;
+	}
+	if (notif_call_wq) {
+		destroy_workqueue(notif_call_wq);
+		notif_call_wq = NULL;
+	}
+	tstate = NULL;
 
 	/* do not wake up ise during device shutdown */
 #if 0

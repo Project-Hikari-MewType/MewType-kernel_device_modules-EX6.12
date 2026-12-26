@@ -35,8 +35,11 @@ static void *gpool_shm_alloc(size_t size, gfp_t gfp)
 {
 	unsigned long vaddr;
 
-	BUG_ON(!gpool);
-	BUG_ON(!size);
+	if (!gpool || !size) {
+		dev_err(gdev, "%s: invalid pool %p size 0x%zx\n",
+			__func__, gpool, size);
+		return NULL;
+	}
 
 	vaddr = gen_pool_alloc_algo_owner(gpool, size, gpool->algo, gpool->data, NULL);
 	if (!vaddr) {
@@ -56,9 +59,11 @@ static void *gpool_shm_alloc(size_t size, gfp_t gfp)
 
 static void gpool_shm_free(void *vaddr, size_t size)
 {
-	BUG_ON(!gpool);
-	BUG_ON(!vaddr);
-	BUG_ON(!size);
+	if (!gpool || !vaddr || !size) {
+		dev_err(gdev, "%s: invalid pool %p vaddr %p size 0x%zx\n",
+			__func__, gpool, vaddr, size);
+		return;
+	}
 
 	gen_pool_free_owner(gpool, (uintptr_t)vaddr, size, NULL);
 
@@ -72,7 +77,8 @@ static void *gpool_shm_phys_to_virt(phys_addr_t paddr)
 	size_t chunk_size = 0;
 	unsigned long vaddr = 0;
 
-	BUG_ON(!gpool);
+	if (!gpool)
+		return NULL;
 
 	rcu_read_lock();
 	list_for_each_entry_rcu(chunk, &gpool->chunks, next_chunk) {
@@ -90,7 +96,8 @@ static void *gpool_shm_phys_to_virt(phys_addr_t paddr)
 
 static phys_addr_t gpool_shm_virt_to_phys(const volatile void *vaddr)
 {
-	BUG_ON(!gpool);
+	if (!gpool)
+		return 0;
 
 	return gen_pool_virt_to_phys(gpool, (uintptr_t)vaddr);
 }
@@ -180,7 +187,14 @@ EXPORT_SYMBOL(trusty_shm_init_pool);
 
 void trusty_shm_destroy_pool(struct device *dev)
 {
-	if (gpool)
-		gen_pool_destroy(gpool);
+	if (!gpool)
+		return;
+
+	gen_pool_destroy(gpool);
+	gpool = NULL;
+	shm_ops.alloc = default_shm_alloc;
+	shm_ops.free = default_shm_free;
+	shm_ops.virt_to_phys = virt_to_phys;
+	shm_ops.phys_to_virt = phys_to_virt;
 }
 EXPORT_SYMBOL(trusty_shm_destroy_pool);

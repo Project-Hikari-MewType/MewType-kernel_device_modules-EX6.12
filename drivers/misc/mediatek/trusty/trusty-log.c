@@ -60,7 +60,11 @@ static void trusty_dump_logs(struct trusty_log_state *s)
 	uint32_t get, put, alloc;
 	int read_chars;
 
-	BUG_ON(!is_power_of_2(log->sz));
+	if (!log || !is_power_of_2(log->sz)) {
+		pr_err_ratelimited("ise_log: invalid log ring size %u\n",
+				   log ? log->sz : 0);
+		return;
+	}
 
 	/*
 	 * For this ring buffer, at any given point, alloc >= put >= get.
@@ -237,6 +241,9 @@ static void trusty_log_remove(struct platform_device *pdev)
 	struct trusty_log_state *s = platform_get_drvdata(pdev);
 	/* do not wake up ise during device shutdown */
 	//phys_addr_t pa = page_to_phys(s->log_pages);
+
+	if (!s)
+		return;
 
 	dev_dbg(&pdev->dev, "%s\n", __func__);
 
