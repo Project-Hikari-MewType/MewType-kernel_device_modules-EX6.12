@@ -518,8 +518,13 @@ static void spi_dump_config(struct spi_controller *master, struct spi_message *m
 	struct mtk_chip_config *chip_config = spi->controller_data;
 	struct mtk_spi *mdata = spi_controller_get_devdata(master);
 
+	if (!chip_config)
+		chip_config = (struct mtk_chip_config *)&mtk_default_chip_info;
+
 	/*Old cs timing settng was forbidden, please use new method*/
-	BUG_ON(chip_config->cs_setuptime | chip_config->cs_holdtime | chip_config->cs_idletime);
+	if (chip_config->cs_setuptime | chip_config->cs_holdtime | chip_config->cs_idletime)
+		dev_warn_once(&spi->dev,
+			      "legacy cs timing fields are ignored, use spi_set_cs_timing\n");
 	spi_debug("||**************%s**************||\n", __func__);
 	spi_debug("chip_config->spi_mode:0x%x\n", spi->mode);
 	spi_debug("chip_config->sample_sel:%d\n", chip_config->sample_sel);
@@ -652,6 +657,9 @@ static int mtk_spi_prepare_message(struct spi_controller *master,
 	struct mtk_chip_config *chip_config = spi->controller_data;
 	struct mtk_spi *mdata = spi_controller_get_devdata(master);
 
+	if (!chip_config)
+		chip_config = (struct mtk_chip_config *)&mtk_default_chip_info;
+
 	cpha = spi->mode & SPI_CPHA ? 1 : 0;
 	cpol = spi->mode & SPI_CPOL ? 1 : 0;
 
@@ -780,6 +788,9 @@ static int mtk_spi_hw_init(struct spi_controller *master,
 	u32 reg_val;
 	struct mtk_chip_config *chip_config = spi->controller_data;
 	struct mtk_spi *mdata = spi_controller_get_devdata(master);
+
+	if (!chip_config)
+		chip_config = (struct mtk_chip_config *)&mtk_default_chip_info;
 
 	cpha = spi->mode & SPI_CPHA ? 1 : 0;
 	cpol = spi->mode & SPI_CPOL ? 1 : 0;
@@ -1317,6 +1328,7 @@ static int mtk_spi_setup(struct spi_device *spi)
 				dev_info(&spi->dev, "setup pad[%d] tickdly[%d] by dts\n",
 					mdata->pad_sel[MTK_SPI_PAD_SEL], spicfg->tick_delay);
 			} else {
+				kfree(spicfg);
 				return -EINVAL;
 			}
 		}
@@ -2006,9 +2018,8 @@ static int mtk_spi_runtime_resume(struct device *dev)
 		} while(retry--);
 
 		if (res_val != 0) {
-			dev_err(dev, "infra not ready may cause DEVAPC, try last time\n");
-			res_val = spi_req_infra(master->bus_num);
-			BUG_ON(res_val);
+			dev_err(dev, "infra not ready, res_val:%d\n", res_val);
+			return -EIO;
 		}
 	}
 
@@ -2086,7 +2097,13 @@ void mt_spi_disable_master_clk(struct spi_device *spidev)
 {
 	struct mtk_spi *ms;
 
+	if (!spidev || !spidev->controller) {
+		pr_err("%s: invalid spi device\n", __func__);
+		return;
+	}
 	ms = spi_controller_get_devdata(spidev->controller);
+	if (!ms || IS_ERR_OR_NULL(ms->spi_clk))
+		return;
 
 	clk_disable_unprepare(ms->spi_clk);
 }
@@ -2097,16 +2114,26 @@ void mt_spi_enable_master_clk(struct spi_device *spidev)
 	int ret;
 	struct mtk_spi *ms;
 
+	if (!spidev || !spidev->controller) {
+		pr_err("%s: invalid spi device\n", __func__);
+		return;
+	}
 	ms = spi_controller_get_devdata(spidev->controller);
+	if (!ms || IS_ERR_OR_NULL(ms->spi_clk))
+		return;
 
 	ret = clk_prepare_enable(ms->spi_clk);
-
-	BUG_ON(ret < 0);
+	if (ret < 0)
+		pr_err("%s: failed to enable spi clk (%d)\n", __func__, ret);
 }
 EXPORT_SYMBOL(mt_spi_enable_master_clk);
 
 void spi_disable_fingerprint_clk(void)
 {
+	if (!fingerprint_ms || IS_ERR_OR_NULL(fingerprint_ms->spi_clk)) {
+		pr_err("%s: fingerprint spi not ready\n", __func__);
+		return;
+	}
 	clk_disable_unprepare(fingerprint_ms->spi_clk);
 }
 EXPORT_SYMBOL(spi_disable_fingerprint_clk);
@@ -2114,7 +2141,15 @@ EXPORT_SYMBOL(spi_disable_fingerprint_clk);
 void spi_enable_fingerprint_clk(void)
 {
 	int ret;
+
+	if (!fingerprint_ms || IS_ERR_OR_NULL(fingerprint_ms->spi_clk)) {
+		pr_err("%s: fingerprint spi not ready\n", __func__);
+		return;
+	}
 	ret = clk_prepare_enable(fingerprint_ms->spi_clk);
+	if (ret < 0)
+		pr_err("%s: failed to enable fingerprint spi clk (%d)\n",
+		       __func__, ret);
 }
 EXPORT_SYMBOL(spi_enable_fingerprint_clk);
 
