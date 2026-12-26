@@ -121,17 +121,20 @@ int sspm_reserve_memory_init(void)
 
 	sspm_reserve_memory_ioremap(sspm_pdev);
 
-	if (!sspm_mem_base_phys)
-		return -1;
+	if (!sspm_mem_base_phys || !sspm_mem_size)
+		return -EINVAL;
 
 	/* Get reserved memory table from dts */
 	ret = of_property_count_u32_elems(sspm_pdev->dev.of_node,
 					"sspm-mem-tbl");
 
-	if (ret <= 0 ) {
+	if (ret <= 0) {
 		pr_info("[SSPM] sspm-mem-tbl is not defined, skip read\n");
 		ret = 0;
 		/* ret = 0, skip read reserved mem tbl from dts */
+	} else if (ret % SSPM_MEM_TBL_UNIT) {
+		pr_err("[SSPM] invalid sspm-mem-tbl entries %d\n", ret);
+		return -EINVAL;
 	}
 	sspm_mem_num = ret / SSPM_MEM_TBL_UNIT;
 
@@ -141,13 +144,13 @@ int sspm_reserve_memory_init(void)
 				id * SSPM_MEM_TBL_UNIT,
 				&m_idx);
 		if (ret) {
-			pr_err("[SSPM] cannot get memory index(%d)\n", id);
-			return -1;
+			pr_err("[SSPM] cannot get memory index(%u)\n", id);
+			return -EINVAL;
 		}
 
 		if (m_idx >= NUMS_MEM_ID) {
-			pr_err("[SSPM] unexpected index: %d\n", m_idx);
-			return -1;
+			pr_err("[SSPM] unexpected index: %u\n", m_idx);
+			return -EINVAL;
 		}
 
 		ret = of_property_read_u32_index(sspm_pdev->dev.of_node,
@@ -155,20 +158,26 @@ int sspm_reserve_memory_init(void)
 				(id * SSPM_MEM_TBL_UNIT) + 1,
 				&m_size);
 		if (ret) {
-			pr_err("[SSPM] cannot get memory size index(%d)\n", id);
-			return -1;
+			pr_err("[SSPM] cannot get memory size index(%u)\n", id);
+			return -EINVAL;
 		}
 
 		sspm_reserve_mblock[m_idx].num = m_idx;
 		sspm_reserve_mblock[m_idx].size = m_size;
 #ifdef DEBUG
-		pr_info("[SSPM] reserved: <%d  0x%x>\n", m_idx, m_size);
+		pr_info("[SSPM] reserved: <%u  0x%x>\n", m_idx, m_size);
 #endif
 	}
 
     /* Phy memory */
 	accumlate_memory_size = 0;
 	for (id = 0; id < NUMS_MEM_ID; id++) {
+		if (sspm_reserve_mblock[id].size > sspm_mem_size ||
+		    accumlate_memory_size > sspm_mem_size -
+		    sspm_reserve_mblock[id].size) {
+			pr_err("[SSPM] reserved memory table exceeds reserved region\n");
+			return -EINVAL;
+		}
 		sspm_reserve_mblock[id].start_phys = sspm_mem_base_phys +
 							accumlate_memory_size;
 
@@ -179,6 +188,12 @@ int sspm_reserve_memory_init(void)
 	accumlate_memory_size = 0;
 	sspm_mem_base_virt = (phys_addr_t)(uintptr_t)
 			ioremap_wc(sspm_mem_base_phys, sspm_mem_size);
+	if (!sspm_mem_base_virt) {
+		pr_err("[SSPM] ioremap_wc failed for 0x%llx size 0x%llx\n",
+			(unsigned long long)sspm_mem_base_phys,
+			(unsigned long long)sspm_mem_size);
+		return -ENOMEM;
+	}
 
 #ifdef DEBUG
 	pr_info("[SSPM]reserve mem: virt:0x%llx - 0x%llx (0x%llx)\n",
@@ -195,8 +210,12 @@ int sspm_reserve_memory_init(void)
 	/* the reserved memory should be larger then expected memory
 	 * or sspm_reserve_mblock does not match dts
 	 */
-
-	BUG_ON(accumlate_memory_size > sspm_mem_size);
+	if (accumlate_memory_size > sspm_mem_size) {
+		pr_err("[SSPM] reserved memory table exceeds reserved region\n");
+		iounmap((void __iomem *)(uintptr_t)sspm_mem_base_virt);
+		sspm_mem_base_virt = 0;
+		return -EINVAL;
+	}
 
 #ifdef DEBUG
 	for (id = 0; id < NUMS_MEM_ID; id++) {
