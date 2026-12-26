@@ -477,7 +477,7 @@ int mrdump_mini_add_extra_file(unsigned long vaddr, unsigned long paddr,
 	}
 
 	if (size > SZ_512K)
-		pr_warn("mrdump: file size of %s is too large 0x%lx\n",
+		pr_debug("mrdump: file size of %s is too large 0x%lx\n",
 			name, size);
 
 	int ret = snprintf(name_buf, SZ_128, "_%s_", name);
