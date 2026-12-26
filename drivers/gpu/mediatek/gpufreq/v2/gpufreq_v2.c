@@ -1731,8 +1731,6 @@ static void gpufreq_abort(void)
 
 #if GPUFREQ_FORCE_WDT_ENABLE
 	gpueb_trigger_wdt("GPUFREQ");
-#else
-	BUG_ON(1);
 #endif /* GPUFREQ_FORCE_WDT_ENABLE */
 }
 

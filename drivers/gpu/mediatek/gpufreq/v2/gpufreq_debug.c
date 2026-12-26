@@ -1297,12 +1297,11 @@ void gpufreq_debug_init(unsigned int dual_buck, unsigned int gpueb_support,
 	g_fixed_fstack = 0;
 	g_fixed_vstack = 0;
 	/* take every info of mfgsys from shared status */
-	if (shared_status)
-		g_shared_status = shared_status;
-	else {
+	if (!shared_status) {
 		GPUFREQ_LOGE("null gpufreq shared status: 0x%llx", (unsigned long long)shared_status);
-		BUG_ON(1);
+		return;
 	}
+	g_shared_status = shared_status;
 
 	ret = gpufreq_history_init();
 	if (ret)
