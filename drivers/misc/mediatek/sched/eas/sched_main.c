@@ -128,11 +128,17 @@ static void sched_select_task_rq_fair_hook(void *ignore, struct task_struct *p,
 							int prev_cpu, int sd_flag,
 							int wake_flags, int *target_cpu)
 {
+#if IS_ENABLED(CONFIG_MTK_EAS)
 	int new_cpu = INT_MAX;
 	int sync;
+#endif
 
 	if (trace_sched_domain_flags_enabled())
 		trace_sched_domain_flags(p, prev_cpu, sd_flag, wake_flags, *target_cpu);
+
+#if IS_ENABLED(CONFIG_MTK_EAS)
+	if (!get_eas_hook())
+		return;
 
 	if (!(wake_flags & WF_TTWU))
 		return;
@@ -145,8 +151,9 @@ static void sched_select_task_rq_fair_hook(void *ignore, struct task_struct *p,
 	sync = (wake_flags & WF_SYNC) && !(current->flags & PF_EXITING);
 
 	mtk_find_energy_efficient_cpu(NULL, p, prev_cpu, sync, &new_cpu);
-	if (new_cpu >= 0)
+	if (new_cpu >= 0 && new_cpu < nr_cpu_ids)
 		*target_cpu = new_cpu;
+#endif
 }
 
 static void sched_rq_load_hook(void *data, struct cfs_rq *rq)
@@ -464,11 +471,6 @@ static void mtk_sched_trace_init(void)
 	ret = register_trace_sched_util_est_cfs_tp(sched_rq_load_hook, NULL);
 	if (ret)
 		pr_info("register sched_rq_load_hook failed!\n");
-
-	ret = register_trace_android_rvh_select_task_rq_fair(
-			sched_select_task_rq_fair_hook, NULL);
-	if (ret)
-		pr_info("register sched_select_task_rq_fair_hook failed!\n");
 }
 
 static void mtk_sched_trace_exit(void)
@@ -1255,6 +1257,10 @@ static int __init mtk_scheduler_init(void)
 	}
 
 #endif
+
+	ret = register_trace_android_rvh_select_task_rq_fair(sched_select_task_rq_fair_hook, NULL);
+	if (ret)
+		pr_info("register sched_select_task_rq_fair_hook failed!\n");
 
 	ret = register_trace_android_rvh_cpu_util_cfs_boost(mtk_cpu_util_cfs_boost_hook, NULL);
 	if (ret)
