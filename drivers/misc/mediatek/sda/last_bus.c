@@ -326,14 +326,16 @@ static int last_bus_probe(struct platform_device *pdev)
 		/* get monitor bus-status-offset */
 		ret = of_property_read_u32(child_part, "bus-status-offset",
 			&my_cfg_lastbus.monitors[num].offset_bus_status);
-		if (ret < 0)
-			dev_err(dev, "couldn't find property bus-status-offset(%d)\n", ret);
+		if (ret < 0) {
+			dev_dbg(dev, "optional property bus-status-offset missing(%d)\n", ret);
+			my_cfg_lastbus.monitors[num].offset_bus_status = 0;
+		}
 
 		/* get monitor bus-status-num */
 		ret = of_property_read_u32(child_part, "bus-status-num",
 			&my_cfg_lastbus.monitors[num].num_bus_status);
 		if (ret < 0) {
-			dev_err(dev, "couldn't find property bus-status-num(%d)\n", ret);
+			dev_dbg(dev, "optional property bus-status-num missing(%d)\n", ret);
 			my_cfg_lastbus.monitors[num].num_bus_status = 0;
 		}
 
