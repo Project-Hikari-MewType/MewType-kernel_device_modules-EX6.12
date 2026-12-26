@@ -44,10 +44,12 @@ static ssize_t reboot_panic_procs_write(struct file *file,
 {
 	char kernel_buf[16] = { 0 };
 	int val = 0;
+	size_t write = min(count, sizeof(kernel_buf) - 1);
 
-	if (copy_from_user(kernel_buf, buf, count))
+	if (copy_from_user(kernel_buf, buf, write))
 		return -EFAULT;
 
+	kernel_buf[write] = '\0';
 	sscanf(kernel_buf, "%d", &val);
 	reboot_flag = val > 0;
 
@@ -78,10 +80,12 @@ static ssize_t shutdown_panic_procs_write(struct file *file,
 {
 	char kernel_buf[16] = { 0 };
 	int val = 0;
+	size_t write = min(count, sizeof(kernel_buf) - 1);
 
-	if (copy_from_user(kernel_buf, buf, count))
+	if (copy_from_user(kernel_buf, buf, write))
 		return -EFAULT;
 
+	kernel_buf[write] = '\0';
 	sscanf(kernel_buf, "%d", &val);
 	shutdown_flag = val > 0;
 
@@ -98,14 +102,18 @@ static ssize_t customized_panic_procs_write(struct file *file,
 		const char __user *buf, size_t count, loff_t *ppos)
 {
 	char kernel_buf[16] = { 0 };
-	size_t write = min(count, sizeof(kernel_buf));
+	size_t write;
 
+	if (!count)
+		return -EINVAL;
+
+	write = min(count, sizeof(kernel_buf) - 1);
 	if (copy_from_user(kernel_buf, buf, write))
 		return -EFAULT;
 
-	kernel_buf[write - 1] = '\0';
+	kernel_buf[write] = '\0';
 	pr_err("panic_trigger: %s\n", kernel_buf);
-	panic(kernel_buf);
+	panic("%s", kernel_buf);
 }
 
 static const struct proc_ops customized_panic_ops = {
