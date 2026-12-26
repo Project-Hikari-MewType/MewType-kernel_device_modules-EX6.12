@@ -447,8 +447,13 @@ EXPORT_SYMBOL(cmdq_subsys_id_to_base);
 
 int cmdq_pkt_realloc_cmd_buffer(struct cmdq_pkt *pkt, size_t size)
 {
-	while (pkt->buf_size < size)
-		cmdq_pkt_add_cmd_buffer(pkt);
+	s32 ret;
+
+	while (pkt->buf_size < size) {
+		ret = cmdq_pkt_add_cmd_buffer(pkt);
+		if (ret < 0)
+			return ret;
+	}
 	return 0;
 }
 EXPORT_SYMBOL(cmdq_pkt_realloc_cmd_buffer);
@@ -1289,7 +1294,7 @@ s32 cmdq_pkt_add_cmd_buffer(struct cmdq_pkt *pkt)
 	if (*prev_va != (((u64)(CMDQ_CODE_JUMP << 24 | 1) << 32) |
 		(CMDQ_REG_SHIFT_ADDR(CMDQ_BUF_ADDR(buf)) & 0xFFFFFFFF))) {
 		cmdq_err("insert jump fail, prev inst:%#llx", *prev_va);
-		BUG_ON(1);
+		return -EIO;
 	}
 
 	/* decrease available size since insert 1 jump */
@@ -4194,13 +4199,13 @@ s32 cmdq_pkt_flush_async(struct cmdq_pkt *pkt,
 			pkt->pause_offset - CMDQ_INST_SIZE);
 		if (cmdq_inst) {
 			inst = *cmdq_inst;
-			cmdq_inst->arg_a = CMDQ_TOKEN_PAUSE_TASK_0
-				+ cmdq_mbox_chan_id(client->chan);
 			if (cmdq_inst->op != CMDQ_CODE_WFE) {
 				cmdq_err("wrong pause inst:%#018llx -> %#018llx",
 					*((unsigned long long *)&inst), *((u64 *)cmdq_inst));
-				BUG_ON(1);
+				return -EINVAL;
 			}
+			cmdq_inst->arg_a = CMDQ_TOKEN_PAUSE_TASK_0
+				+ cmdq_mbox_chan_id(client->chan);
 		} else
 			cmdq_err("inst is NULL,offset:%zu cmd_size:%zu buf_size:%zu buf_cnt:%u",
 				pkt->pause_offset, pkt->cmd_buf_size, pkt->buf_size, pkt->buf_cnt);

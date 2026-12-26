@@ -3441,12 +3441,8 @@ int cmdq_iommu_fault_callback(int port, dma_addr_t mva, void *cb_data)
 	cmdq_thread_dump_all(cmdq, true, true, true);
 	cmdq_set_alldump(false);
 
-	if (cmdq->err_irq) {
+	if (cmdq->err_irq)
 		cmdq_msg("%s error irq flag:%d", __func__, cmdq->err_irq);
-#if !IS_ENABLED(CONFIG_VHOST_CMDQ)
-		BUG_ON(1);
-#endif
-	}
 
 	return 0;
 }
