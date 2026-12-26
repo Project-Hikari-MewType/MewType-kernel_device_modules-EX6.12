@@ -29,6 +29,7 @@
 #include <linux/mm.h>
 #include <linux/overflow.h>
 #include <linux/sched.h>
+#include <linux/sched/signal.h>
 #include <linux/slab.h>
 #include <linux/timekeeping.h>
 
@@ -588,7 +589,13 @@ int mitee_worker_fn(void *data)
 		return -EINVAL;
 
 	while (!kthread_should_stop()) {
-		wait_for_completion(&worker->work);
+		rc = wait_for_completion_interruptible(&worker->work);
+		if (rc) {
+			if (kthread_should_stop())
+				break;
+			flush_signals(current);
+			continue;
+		}
 		if (kthread_should_stop())
 			break;
 
