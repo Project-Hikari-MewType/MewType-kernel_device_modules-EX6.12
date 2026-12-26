@@ -1429,7 +1429,8 @@ static unsigned int xhci_get_endpoint_interval(struct usb_device *udev,
 		break;
 
 	default:
-		BUG();
+		WARN_ONCE(1, "xhci: invalid device speed %d\n", udev->speed);
+		break;
 	}
 	return interval;
 }
