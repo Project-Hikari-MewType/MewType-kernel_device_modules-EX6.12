@@ -78,8 +78,8 @@ int mtk_mbox_write_hd(struct mtk_mbox_device *mbdev, unsigned int mbox,
 	ipimsg = (struct mtk_ipi_msg *)msg;
 	len = ipimsg->ipihd.len;
 
-	if ((slot_ofs + sizeof(struct mtk_ipi_msg_hd) + len)
-		> size * MBOX_SLOT_SIZE)
+	if (slot_ofs + sizeof(struct mtk_ipi_msg_hd) + len
+		> (u64)size * MBOX_SLOT_SIZE)
 		return MBOX_WRITE_SZ_ERR;
 
 	spin_lock_irqsave(&mbdev->info_table[mbox].mbox_lock, flags);
@@ -178,7 +178,9 @@ int mtk_mbox_write(struct mtk_mbox_device *mbdev, unsigned int mbox,
 	slot_ofs = slot * MBOX_SLOT_SIZE;
 	size = minfo->slot;
 
-	if (slot > size)
+	if (slot >= size)
+		return MBOX_WRITE_SZ_ERR;
+	if ((u64)slot_ofs + len > (u64)size * MBOX_SLOT_SIZE)
 		return MBOX_WRITE_SZ_ERR;
 
 	spin_lock_irqsave(&mbdev->info_table[mbox].mbox_lock, flags);
@@ -220,7 +222,9 @@ int mtk_mbox_read(struct mtk_mbox_device *mbdev, unsigned int mbox,
 	slot_ofs = slot * MBOX_SLOT_SIZE;
 	size = minfo->slot;
 
-	if (slot > size)
+	if (slot >= size)
+		return MBOX_READ_SZ_ERR;
+	if ((u64)slot_ofs + len > (u64)size * MBOX_SLOT_SIZE)
 		return MBOX_READ_SZ_ERR;
 
 	spin_lock_irqsave(&mbdev->info_table[mbox].mbox_lock, flags);
@@ -418,6 +422,9 @@ int mtk_mbox_cb_register(struct mtk_mbox_device *mbdev, unsigned int pin_offset,
 	if (!mbdev)
 		return MBOX_PLT_ERR;
 
+	if (!mbdev->pin_recv_table || pin_offset >= mbdev->recv_count)
+		return MBOX_PARA_ERR;
+
 	pin_recv = &(mbdev->pin_recv_table[pin_offset]);
 	pin_recv->mbox_pin_cb = mbox_pin_cb;
 	pin_recv->prdata = prdata;
@@ -438,14 +445,19 @@ int mtk_mbox_polling(struct mtk_mbox_device *mbdev, unsigned int mbox,
 	unsigned int recv_pin_index;
 	int ret;
 
-	if (!mbdev)
+	if (!mbdev || !pin_recv || !data)
 		return MBOX_PLT_ERR;
 
-	if (mbox >= mbdev->count)
+	if (mbox >= mbdev->count || pin_recv->mbox >= mbdev->count)
 		return MBOX_PARA_ERR;
 
 	recv_pin_index = pin_recv->pin_index;
+	if (recv_pin_index >= BITS_PER_TYPE(unsigned int))
+		return MBOX_PARA_ERR;
 	minfo = &(mbdev->info_table[mbox]);
+	if (pin_recv->offset >= minfo->slot ||
+	    pin_recv->msg_size > minfo->slot - pin_recv->offset)
+		return MBOX_PARA_ERR;
 
 	spin_lock_irqsave(&mbdev->info_table[mbox].mbox_lock, flags);
 	/*check lock for */
@@ -511,7 +523,7 @@ static void mtk_mbox_set_lock(struct mtk_mbox_device *mbdev, unsigned int mbox,
 static irqreturn_t mtk_mbox_isr(int irq, void *dev_id)
 {
 	unsigned int mbox, irq_status, irq_temp;
-	struct mtk_mbox_pin_recv *pin_recv;
+	struct mtk_mbox_pin_recv *pin_recv = NULL;
 	struct mtk_mbox_info *minfo = (struct mtk_mbox_info *)dev_id;
 	struct mtk_mbox_device *mbdev = minfo->mbdev;
 	struct mtk_ipi_msg_hd *ipihead;
@@ -551,15 +563,20 @@ static irqreturn_t mtk_mbox_isr(int irq, void *dev_id)
 		pin_recv = &(mbdev->pin_recv_table[i]);
 		if (pin_recv->mbox != mbox)
 			continue;
+		if (pin_recv->pin_index >= BITS_PER_TYPE(unsigned int)) {
+			pr_err_ratelimited("[MBOX Error]invalid pin index %u dev=%s ipi_id=%u\n",
+				pin_recv->pin_index, mbdev->name, pin_recv->chan_id);
+			continue;
+		}
 		/*recv irq trigger*/
 		if (((0x1 << pin_recv->pin_index) & irq_status) > 0x0) {
 			pin_recv->recv_record.recv_irq_count++;
 			irq_temp = irq_temp | (0x1 << pin_recv->pin_index);
 			/*check user buf*/
 			if (!pin_recv->pin_buf) {
-				pr_err("[MBOX Error]null ptr dev=%s ipi_id=%d",
+				pr_err_ratelimited("[MBOX Error]null ptr dev=%s ipi_id=%u\n",
 					mbdev->name, pin_recv->chan_id);
-				BUG_ON(1);
+				continue;
 			}
 			if (minfo->opt == MBOX_OPT_QUEUE_DIR ||
 			 minfo->opt == MBOX_OPT_QUEUE_SMEM) {
@@ -678,8 +695,8 @@ skip:
 		}
 	}
 	end_time = cpu_clock(0);
-	if (end_time - start_time > timeout_time) {
-		pr_notice("[MBOX Error]dev=%s ipi_id=%d, start=%llu, pre_cb_time=%llu, cb_pre_time=%llu\n",
+	if (pin_recv && end_time - start_time > timeout_time) {
+		pr_notice("[MBOX Error]dev=%s ipi_id=%u, start=%llu, pre_cb_time=%llu, cb_pre_time=%llu\n",
 		mbdev->name, pin_recv->chan_id, start_time, pre_cb_time, pin_recv->recv_record.pre_timestamp);
 		pr_notice("[MBOX Error]cb_post_time=%llu, post_cb_time=%llu, end=%llu, diff=%llu, count=%u\n",
 		pin_recv->recv_record.post_timestamp, post_cb_time, end_time, end_time - start_time, execute_count);
