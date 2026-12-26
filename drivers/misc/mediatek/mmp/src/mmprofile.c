@@ -811,6 +811,8 @@ static bool is_mmp_valid(mmp_event event)
 {
 	if (!bmmprofile_init_buffer || !mmprofile_globals.start)
 		return false;
+	if (event < 0 || event >= MMPROFILE_MAX_EVENT_COUNT)
+		return false;
 
 	if (!(mmprofile_globals.event_state[event] & MMP_EVENT_STATE_ENABLED))
 		return false;
@@ -840,11 +842,9 @@ static void mmprofile_log_int(mmp_event event, enum mmp_log_type type,
 	if (!is_mmp_valid(event))
 		return;
 
-
-	/* Event ID 0 and 1 are protected.
-	 * They are not allowed for logging.
-	 */
 	if (unlikely(event < 2))
+		return;
+	if (!mmprofile_globals.buffer_size_record)
 		return;
 	index = (atomic_inc_return((atomic_t *)
 			&(mmprofile_globals.write_pointer)) - 1)
@@ -960,10 +960,11 @@ static long mmprofile_log_meta_int(mmp_event event, enum mmp_log_type type,
 	struct mmp_metadata_t *p_meta_data, long b_from_user)
 {
 #if IS_ENABLED(CONFIG_MTK_MMPROFILE_DEBUG)
-	unsigned long retn __maybe_unused;
+	long copy_err = 0;
 	void __user *p_data;
 	struct mmprofile_meta_datablock_t *p_node = NULL;
 	unsigned long block_size;
+	unsigned int meta_size;
 
 	if (!mmprofile_globals.enable)
 		return 0;
@@ -976,9 +977,14 @@ static long mmprofile_log_meta_int(mmp_event event, enum mmp_log_type type,
 
 	if (unlikely(!p_meta_data))
 		return -1;
-	block_size =
-	    ((offsetof(struct mmprofile_meta_datablock_t, meta_data) +
-	    p_meta_data->size) + 3) & (~3);
+	meta_size = p_meta_data->size;
+	if (meta_size > mmprofile_globals.meta_buffer_size)
+		return -2;
+	block_size = offsetof(struct mmprofile_meta_datablock_t, meta_data) +
+		meta_size;
+	if (block_size > mmprofile_globals.meta_buffer_size)
+		return -2;
+	block_size = (block_size + 3) & (~3UL);
 	if (block_size > mmprofile_globals.meta_buffer_size)
 		return -2;
 	mutex_lock(&mmprofile_meta_buffer_mutex);
@@ -1056,30 +1062,36 @@ static long mmprofile_log_meta_int(mmp_event event, enum mmp_log_type type,
 		    (unsigned long)p_mmprofile_meta_buffer +
 		    mmprofile_globals.meta_buffer_size -
 		    (unsigned long)(p_node->meta_data);
+		unsigned int right_size;
+
+		if (left_size > p_meta_data->size)
+			left_size = p_meta_data->size;
+		right_size = p_meta_data->size - left_size;
 		if (b_from_user) {
-			retn =
-				copy_from_user(p_node->meta_data,
-					p_data, left_size);
-			retn =
+			if (copy_from_user(p_node->meta_data, p_data,
+					   left_size) ||
 			    copy_from_user(p_mmprofile_meta_buffer,
-					(void *)((unsigned long)p_data +
-					    left_size),
-					p_meta_data->size - left_size);
+					   (void __user *)((unsigned long)p_data +
+							   left_size),
+					   right_size))
+				copy_err = -EFAULT;
 		} else {
 			memcpy(p_node->meta_data, p_data, left_size);
 			memcpy(p_mmprofile_meta_buffer,
 			       (void *)((unsigned long)p_data + left_size),
-			       p_meta_data->size - left_size);
+			       right_size);
 		}
 	} else {
-		if (b_from_user)
-			retn =
-			    copy_from_user(p_node->meta_data, p_data,
-					   p_meta_data->size);
-		else
+		if (b_from_user) {
+			if (copy_from_user(p_node->meta_data, p_data,
+					   p_meta_data->size))
+				copy_err = -EFAULT;
+		} else {
 			memcpy(p_node->meta_data, p_data, p_meta_data->size);
+		}
 	}
 	mutex_unlock(&mmprofile_meta_buffer_mutex);
+	return copy_err;
 #endif
 
 	return 0;
@@ -1209,7 +1221,7 @@ long mmprofile_query_enable(mmp_event event)
 {
 	if (!mmprofile_globals.enable)
 		return 0;
-	if (event >= MMPROFILE_MAX_EVENT_COUNT)
+	if (event < 0 || event >= MMPROFILE_MAX_EVENT_COUNT)
 		return 0;
 	if (event == MMP_INVALID_EVENT)
 		return mmprofile_globals.enable;
@@ -1260,6 +1272,10 @@ long mmprofile_log_meta_structure(mmp_event event, enum mmp_log_type type,
 	if (!is_mmp_valid(event))
 		return 0;
 
+	if (!p_meta_data || !p_meta_data->p_data ||
+	    p_meta_data->struct_size > UINT_MAX - 32)
+		return -1;
+
 	meta_data.data1 = p_meta_data->data1;
 	meta_data.data2 = p_meta_data->data2;
 	meta_data.data_type = MMPROFILE_META_STRUCTURE;
@@ -1294,6 +1310,8 @@ long mmprofile_log_meta_string_ex(mmp_event event, enum mmp_log_type type,
 	if (!is_mmp_valid(event))
 		return 0;
 
+	if (!str || strlen(str) >= UINT_MAX)
+		return -1;
 	meta_data.data1 = data1;
 	meta_data.data2 = data2;
 	meta_data.data_type = MMPROFILE_META_STRING_MBS;
@@ -1334,6 +1352,14 @@ long mmprofile_log_meta_bitmap(mmp_event event, enum mmp_log_type type,
 		return 0;
 	if (!is_mmp_valid(event))
 		return 0;
+
+	if (!p_meta_data || !p_meta_data->p_data ||
+	    !p_meta_data->width || !p_meta_data->height ||
+	    !p_meta_data->data_size || !p_meta_data->down_sample_x ||
+	    !p_meta_data->down_sample_y || !(p_meta_data->bpp / 8) ||
+	    p_meta_data->data_size >
+		UINT_MAX - sizeof(struct mmp_metadata_bitmap_t))
+		return -1;
 
 	meta_data.data1 = p_meta_data->data1;
 	meta_data.data2 = p_meta_data->data2;
@@ -1416,6 +1442,11 @@ long mmprofile_log_meta_yuv_bitmap(mmp_event event, enum mmp_log_type type,
 	if (!is_mmp_valid(event))
 		return 0;
 
+	if (!p_meta_data || !p_meta_data->p_data ||
+	    !p_meta_data->data_size || !p_meta_data->down_sample_x ||
+	    !p_meta_data->down_sample_y ||
+	    p_meta_data->down_sample_x > UINT_MAX / 2)
+		return -1;
 
 	meta_data.data1 = p_meta_data->data1;
 	meta_data.data2 = p_meta_data->data2;
@@ -1786,7 +1817,8 @@ static long mmprofile_ioctl(struct file *file, unsigned int cmd,
 
 		system_time(&time_low, &time_high);
 		time = time_low + ((unsigned long long)time_high << 32);
-		put_user(time, p_time_user);
+		if (put_user(time, p_time_user))
+			ret = -EFAULT;
 	}
 	break;
 	case MMP_IOC_REGEVENT:
@@ -1795,14 +1827,16 @@ static long mmprofile_ioctl(struct file *file, unsigned int cmd,
 		struct mmprofile_eventinfo_t __user *p_event_info_user =
 			(struct mmprofile_eventinfo_t __user *)arg;
 
-		retn = copy_from_user(&event_info, p_event_info_user,
-		    sizeof(struct mmprofile_eventinfo_t));
+		if (copy_from_user(&event_info, p_event_info_user,
+		    sizeof(struct mmprofile_eventinfo_t)))
+			return -EFAULT;
 		event_info.name[MMPROFILE_EVENT_NAME_MAX_LEN] = 0;
 		event_info.parent_id =
 		    mmprofile_register_event(event_info.parent_id,
 		    event_info.name);
-		retn = copy_to_user(p_event_info_user, &event_info,
-			sizeof(struct mmprofile_eventinfo_t));
+		if (copy_to_user(p_event_info_user, &event_info,
+			sizeof(struct mmprofile_eventinfo_t)))
+			return -EFAULT;
 	}
 	break;
 	case MMP_IOC_FINDEVENT:
@@ -1811,16 +1845,18 @@ static long mmprofile_ioctl(struct file *file, unsigned int cmd,
 		struct mmprofile_eventinfo_t __user *p_event_info_user =
 			(struct mmprofile_eventinfo_t __user *)arg;
 
-		retn = copy_from_user(&event_info, p_event_info_user,
-		    sizeof(struct mmprofile_eventinfo_t));
+		if (copy_from_user(&event_info, p_event_info_user,
+		    sizeof(struct mmprofile_eventinfo_t)))
+			return -EFAULT;
 		event_info.name[MMPROFILE_EVENT_NAME_MAX_LEN] = 0;
 		mutex_lock(&mmprofile_regtable_mutex);
 		event_info.parent_id =
 		    mmprofile_find_event_int(event_info.parent_id,
 		    event_info.name);
 		mutex_unlock(&mmprofile_regtable_mutex);
-		retn = copy_to_user(p_event_info_user, &event_info,
-			sizeof(struct mmprofile_eventinfo_t));
+		if (copy_to_user(p_event_info_user, &event_info,
+			sizeof(struct mmprofile_eventinfo_t)))
+			return -EFAULT;
 	}
 	break;
 	case MMP_IOC_ENABLEEVENT:
@@ -1832,10 +1868,11 @@ static long mmprofile_ioctl(struct file *file, unsigned int cmd,
 		struct mmprofile_eventsetting_t __user *p_event_setting_user =
 			(struct mmprofile_eventsetting_t __user *)arg;
 
-		get_user(event, &p_event_setting_user->event);
-		get_user(enable, &p_event_setting_user->enable);
-		get_user(recursive, &p_event_setting_user->recursive);
-		get_user(ftrace, &p_event_setting_user->ftrace);
+		if (get_user(event, &p_event_setting_user->event) ||
+		    get_user(enable, &p_event_setting_user->enable) ||
+		    get_user(recursive, &p_event_setting_user->recursive) ||
+		    get_user(ftrace, &p_event_setting_user->ftrace))
+			return -EFAULT;
 		if (recursive) {
 			mutex_lock(&mmprofile_regtable_mutex);
 			mmprofile_enable_ftrace_event_recursive(event,
@@ -1854,10 +1891,11 @@ static long mmprofile_ioctl(struct file *file, unsigned int cmd,
 		struct mmprofile_eventlog_t __user *p_event_log_user =
 			(struct mmprofile_eventlog_t __user *)arg;
 
-		get_user(event, &p_event_log_user->event);
-		get_user(type, &p_event_log_user->type);
-		get_user(data1, &p_event_log_user->data1);
-		get_user(data2, &p_event_log_user->data2);
+		if (get_user(event, &p_event_log_user->event) ||
+		    get_user(type, &p_event_log_user->type) ||
+		    get_user(data1, &p_event_log_user->data1) ||
+		    get_user(data2, &p_event_log_user->data2))
+			return -EFAULT;
 		mmprofile_log_ex(event, type, data1, data2);
 	}
 	break;
@@ -1922,7 +1960,7 @@ static long mmprofile_ioctl(struct file *file, unsigned int cmd,
 			return -EFAULT;
 		}
 
-		mmprofile_log_meta_int(meta_log.id, meta_log.type,
+		return mmprofile_log_meta_int(meta_log.id, meta_log.type,
 			&meta_data, 1);
 	}
 	break;
