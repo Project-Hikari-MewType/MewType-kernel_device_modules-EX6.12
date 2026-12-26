@@ -473,7 +473,7 @@ int mtk_aod_scp_ipi_send(int value)
 
 	for (retry_cnt = 0; retry_cnt <= 10; retry_cnt++) {
 		ret = mtk_ipi_send(&scp_ipidev, IPI_OUT_SCP_AOD,
-					0, &aod_scp_tz_minuteswest, 1, 0);
+					IPI_SEND_POLLING, &aod_scp_tz_minuteswest, 1, 0);
 
 		if (ret == IPI_ACTION_DONE) {
 			DDPMSG("%s ipi send msg done\n", __func__);
