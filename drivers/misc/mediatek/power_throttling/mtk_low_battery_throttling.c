@@ -1188,9 +1188,10 @@ static int fill_thd_info(struct platform_device *pdev, struct lbat_thl_priv *pri
 
 		// different temp stage volt size should be the same
 		if (i != 0 && last_volt_t_size != volt_t_size) {
-			dev_notice(&pdev->dev, "[%s] volt size should be the same, force trigger kernel panic\n",
-				__func__);
-			BUG_ON(1);
+			dev_err(&pdev->dev,
+				"[%s] volt size should be the same (%d != %d)\n",
+				__func__, last_volt_t_size, volt_t_size);
+			return -EINVAL;
 		}
 		last_volt_t_size = volt_t_size;
 
@@ -1229,6 +1230,11 @@ static int low_battery_thd_setting(struct platform_device *pdev, struct lbat_thl
 	num = of_property_count_u32_elems(np, "temperature-stage-threshold");
 	if (num < 0)
 		num = 0;
+	if (num >= TEMP_MAX_STAGE_NUM) {
+		dev_notice(&pdev->dev,
+			"invalid temperature-stage-threshold entries %d\n", num);
+		return -EINVAL;
+	}
 
 	priv->temp_max_stage = num;
 
