@@ -456,19 +456,23 @@ static int mtk_mminfra_pd_callback(struct notifier_block *nb,
 				do_mminfra_bkrs(true);
 			}
 			cmdq_util_mmuen_devapc_disable();
-			test_base = ioremap(bkrs_reg_pa, 4);
-			val = readl_relaxed(test_base);
-			if (val != bk_val) {
-				pr_notice("%s: HRE restore failed %#x=%x\n",
-					__func__, bkrs_reg_pa, val);
+			test_base = bkrs_reg_pa ? ioremap(bkrs_reg_pa, 4) : NULL;
+			if (!test_base) {
+				pr_notice("%s: map bkrs_reg_pa %#x failed\n",
+					__func__, bkrs_reg_pa);
+			} else {
+				val = readl_relaxed(test_base);
+				if (val != bk_val) {
+					pr_notice("%s: HRE restore failed %#x=%x\n",
+						__func__, bkrs_reg_pa, val);
 #if IS_ENABLED(CONFIG_MTK_AEE_FEATURE)
-				aee_kernel_warning("mminfra",
-					"HRE restore failed %#x=%x, bk_val=%x\n",
-					bkrs_reg_pa, val, bk_val);
+					aee_kernel_warning("mminfra",
+						"HRE restore failed %#x=%x, bk_val=%x\n",
+						bkrs_reg_pa, val, bk_val);
 #endif
-				BUG_ON(1);
+				}
+				iounmap(test_base);
 			}
-			iounmap(test_base);
 			if (!skip_apsrc) {
 				writel(0x20002, dbg->gce_base + GCE_GCTL_VALUE);
 				pr_notice("%s: enable gce apsrc: %#x=%#x\n",
@@ -497,11 +501,16 @@ static int mtk_mminfra_pd_callback(struct notifier_block *nb,
 					__func__, GCE_BASE + GCE_GCTL_VALUE,
 					readl(dbg->gce_base + GCE_GCTL_VALUE));
 			}
-			test_base = ioremap(bkrs_reg_pa, 4);
-			bk_val = readl_relaxed(test_base);
+			test_base = bkrs_reg_pa ? ioremap(bkrs_reg_pa, 4) : NULL;
+			if (test_base) {
+				bk_val = readl_relaxed(test_base);
+				iounmap(test_base);
+			} else {
+				pr_notice("%s: map bkrs_reg_pa %#x failed\n",
+					__func__, bkrs_reg_pa);
+			}
 			if (mminfra_bkrs)
 				do_mminfra_bkrs(false);
-			iounmap(test_base);
 			count = atomic_read(&clk_ref_cnt);
 			if (count != 1) {
 				pr_notice("%s: wrong clk ref_cnt=%d in PRE_OFF\n",
@@ -539,6 +548,10 @@ static int mminfra_voter_mon(void *data)
 		pm_runtime_get(dbg->comm_dev[0]);
 	}
 	voter_addr = ioremap(dbg->mm_voter_base, 0x4);
+	if (!voter_addr) {
+		pr_notice("%s: ioremap voter base failed\n", __func__);
+		return -ENOMEM;
+	}
 	while (!kthread_should_stop()) {
 		val = readl(voter_addr);
 		for(bit = 0; bit < 32; bit++) {
@@ -578,6 +591,10 @@ static int mminfra_power_mon(void *data)
 		}
 
 		mtcmos_addr = ioremap(dbg->mm_mtcmos_base, 0x4);
+		if (!mtcmos_addr) {
+			pr_notice("%s: ioremap mtcmos base failed\n", __func__);
+			return -ENOMEM;
+		}
 		while (!kthread_should_stop()) {
 			val = readl(mtcmos_addr);
 			if ((val & dbg->mm_mtcmos_mask) == dbg->mm_mtcmos_mask)
@@ -599,6 +616,10 @@ static int mminfra_power_mon(void *data)
 		}
 
 		mmpc_src_addr = ioremap(dbg->mmpc_src_ctrl_base, 0x1000);
+		if (!mmpc_src_addr) {
+			pr_notice("%s: ioremap mmpc src base failed\n", __func__);
+			return -ENOMEM;
+		}
 		mmpc_hw_req_addr[MM_DDRSRC] = mmpc_src_addr + 0x1C;
 		mmpc_hw_req_addr[MM_EMI] = mmpc_src_addr + 0x3C;
 		mmpc_hw_req_addr[MM_BUSPLL] = mmpc_src_addr + 0x5C;
@@ -658,27 +679,33 @@ int mminfra_scmi_test(const char *val, const struct kernel_param *kp)
 {
 	int ret, arg0;
 	unsigned int test_case;
-	void __iomem *test_base = ioremap(0x1e800280, 4);
+	void __iomem *test_base;
 
 	ret = sscanf(val, "%u %d", &test_case, &arg0);
 	if (ret != 2) {
 		pr_notice("%s: invalid input: %s, result(%d)\n", __func__, val, ret);
 		return -EINVAL;
 	}
-	if (mminfra_check_scmi_status()) {
-		if (test_case == 2 && arg0 == 0) {
-			writel(0x123, test_base);
-			pr_notice("%s: before BKRS read 0x1e800280 = 0x%x\n",
-				__func__, readl_relaxed(test_base));
-		}
-		pr_notice("%s: feature_id=%d test_case=%d arg0=%d\n",
-			__func__, feature_id, test_case, arg0);
-		ret = scmi_tinysys_common_set(tinfo->ph, feature_id, test_case, arg0, 0, 0, 0);
-		pr_notice("%s: scmi return %d\n", __func__, ret);
-		if (test_case == 2 && arg0 == 1)
-			pr_notice("%s after BKRS read 0x1e800280 = 0x%x\n",
-				__func__, readl_relaxed(test_base));
+	if (!mminfra_check_scmi_status())
+		return 0;
+
+	test_base = ioremap(0x1e800280, 4);
+	if (!test_base) {
+		pr_notice("%s: ioremap failed\n", __func__);
+		return -ENOMEM;
 	}
+	if (test_case == 2 && arg0 == 0) {
+		writel(0x123, test_base);
+		pr_notice("%s: before BKRS read 0x1e800280 = 0x%x\n",
+			__func__, readl_relaxed(test_base));
+	}
+	pr_notice("%s: feature_id=%d test_case=%d arg0=%d\n",
+		__func__, feature_id, test_case, arg0);
+	ret = scmi_tinysys_common_set(tinfo->ph, feature_id, test_case, arg0, 0, 0, 0);
+	pr_notice("%s: scmi return %d\n", __func__, ret);
+	if (test_case == 2 && arg0 == 1)
+		pr_notice("%s after BKRS read 0x1e800280 = 0x%x\n",
+			__func__, readl_relaxed(test_base));
 
 	iounmap(test_base);
 
@@ -708,8 +735,17 @@ static int mminfra_ut(const char *val, const struct kernel_param *kp)
 	pr_notice("%s: input: %s\n", __func__, val);
 	switch (test_case) {
 	case 0:
+		if (arg0 <= 0) {
+			pr_notice("%s: invalid addr %d\n", __func__, arg0);
+			return -EINVAL;
+		}
 		ret = pm_runtime_get_sync(dev);
 		test_base = ioremap(arg0, 4);
+		if (!test_base) {
+			pr_notice("%s: ioremap %d failed\n", __func__, arg0);
+			pm_runtime_put_sync(dev);
+			return -ENOMEM;
+		}
 		value = readl_relaxed(test_base);
 		do_mminfra_bkrs(false); // backup
 		writel(0x123, test_base);
@@ -725,7 +761,13 @@ static int mminfra_ut(const char *val, const struct kernel_param *kp)
 		break;
 	case 1:
 		ret = pm_runtime_get_sync(dev);
-		test_base = ioremap(bkrs_reg_pa, 4);
+		test_base = bkrs_reg_pa ? ioremap(bkrs_reg_pa, 4) : NULL;
+		if (!test_base) {
+			pr_notice("%s: map bkrs_reg_pa %#x failed\n",
+				__func__, bkrs_reg_pa);
+			pm_runtime_put_sync(dev);
+			return -ENOMEM;
+		}
 		value = readl_relaxed(test_base);
 		do_mminfra_bkrs(false); // backup
 		writel(0x123, test_base);
@@ -831,24 +873,29 @@ int mminfra_dbg_ut(const char *val, const struct kernel_param *kp)
 	void __iomem *mmpc_src_addr;
 	void __iomem *addr;
 	void __iomem *test_base;
-	u32 *mmpc_rsc_user_num = dbg->mmpc_rsc_user;
+	u32 *mmpc_rsc_user_num;
 
 	ret = sscanf(val, "%u %u %u", &test_case, &arg0, &arg1);
 	if (ret != 3) {
 		pr_notice("%s: invalid input: %s, result(%d)\n", __func__, val, ret);
 		return -EINVAL;
 	}
+	if (!dbg)
+		return -ENODEV;
+	mmpc_rsc_user_num = dbg->mmpc_rsc_user;
 
 	pr_notice("%s: input: %s\n", __func__, val);
 	switch (test_case) {
 	case 0:
-		if (mmpc_src_ctrl) {
-			if (mm_pwr_ver == mm_pwr_v3) {
-				mm_proc_mtcmos = ioremap(dbg->mm_proc_mtcmos_base, 0x4);
-				if ((readl(mm_proc_mtcmos) & 0xC0000000) != 0xC0000000) {
-					pr_notice("mmproc pwr off: 0x%x\n", readl(mm_proc_mtcmos));
-				} else {
-					mmpc_src_addr = ioremap(dbg->mmpc_src_ctrl_base, 0x1000);
+		if (mmpc_src_ctrl && mm_pwr_ver == mm_pwr_v3) {
+			mm_proc_mtcmos = ioremap(dbg->mm_proc_mtcmos_base, 0x4);
+			if (!mm_proc_mtcmos)
+				break;
+			if ((readl(mm_proc_mtcmos) & 0xC0000000) != 0xC0000000) {
+				pr_notice("mmproc pwr off: 0x%x\n", readl(mm_proc_mtcmos));
+			} else {
+				mmpc_src_addr = ioremap(dbg->mmpc_src_ctrl_base, 0x1000);
+				if (mmpc_src_addr) {
 					for (i = 0x4; i <= 0xc4; i += 0x20) {
 						pr_notice("mmpc sw mode[0x%x]: 0x%x\n",
 							i, readl(mmpc_src_addr+i));
@@ -863,25 +910,29 @@ int mminfra_dbg_ut(const char *val, const struct kernel_param *kp)
 					}
 					iounmap(mmpc_src_addr);
 				}
-				iounmap(mm_proc_mtcmos);
 			}
+			iounmap(mm_proc_mtcmos);
 		}
 		break;
 	case 1:
 	case 2:
-		if (mmpc_src_ctrl) {
-			if (mm_pwr_ver == mm_pwr_v3) {
-				if (arg0 >= mmpc_rsc_user_num[0] || arg1 >= mmpc_rsc_user_num[1]) {
-					pr_notice("%s: wrong test index(%d)(%d)(%d)\n",
-						__func__, test_case, arg0, arg1);
-					return -EINVAL;
-				}
+		if (mmpc_src_ctrl && mm_pwr_ver == mm_pwr_v3) {
+			if (!mmpc_rsc_user_num ||
+			    arg0 >= mmpc_rsc_user_num[0] ||
+			    arg1 >= mmpc_rsc_user_num[1] || arg1 >= 32) {
+				pr_notice("%s: wrong test index(%d)(%d)(%d)\n",
+					__func__, test_case, arg0, arg1);
+				return -EINVAL;
+			}
 
-				mm_proc_mtcmos = ioremap(dbg->mm_proc_mtcmos_base, 0x4);
-				if ((readl(mm_proc_mtcmos) & 0xC0000000) != 0xC0000000) {
-					pr_notice("mmproc pwr off: 0x%x\n", readl(mm_proc_mtcmos));
-				} else {
-					mmpc_src_addr = ioremap(dbg->mmpc_src_ctrl_base, 0x1000);
+			mm_proc_mtcmos = ioremap(dbg->mm_proc_mtcmos_base, 0x4);
+			if (!mm_proc_mtcmos)
+				break;
+			if ((readl(mm_proc_mtcmos) & 0xC0000000) != 0xC0000000) {
+				pr_notice("mmproc pwr off: 0x%x\n", readl(mm_proc_mtcmos));
+			} else {
+				mmpc_src_addr = ioremap(dbg->mmpc_src_ctrl_base, 0x1000);
+				if (mmpc_src_addr) {
 					addr = mmpc_src_addr + (unsigned int)(arg0 << 5) + 4;
 					value = (unsigned int)(1 << arg1);
 					if (test_case == 1)
@@ -892,13 +943,15 @@ int mminfra_dbg_ut(const char *val, const struct kernel_param *kp)
 						((arg0 << 5) + 4), readl(addr));
 					iounmap(mmpc_src_addr);
 				}
-				iounmap(mm_proc_mtcmos);
 			}
+			iounmap(mm_proc_mtcmos);
 		}
 		break;
 	case 3:
 		pr_notice("%s: write test index(%d)(%d)(%d)\n", __func__, test_case, arg0, arg1);
-		test_base = ioremap(arg0, 4);
+		test_base = arg0 ? ioremap(arg0, 4) : NULL;
+		if (!test_base)
+			break;
 		writel(arg1, test_base);
 		value = readl_relaxed(test_base);
 		pr_notice("%s: read %x=0x%x\n", __func__, arg0, value);
@@ -906,7 +959,9 @@ int mminfra_dbg_ut(const char *val, const struct kernel_param *kp)
 		break;
 	case 4:
 		pr_notice("%s: read test index(%d)(%d)(%d)\n", __func__, test_case, arg0, arg1);
-		test_base = ioremap(arg0, 4);
+		test_base = arg0 ? ioremap(arg0, 4) : NULL;
+		if (!test_base)
+			break;
 		value = readl_relaxed(test_base);
 		pr_notice("%s: read %x=0x%x\n", __func__, arg0, value);
 		iounmap(test_base);
