@@ -572,11 +572,13 @@ static const struct file_operations nvt_fw_version_fops = {
 static ssize_t nvt_irq_write(struct file *file, const char __user *buffer,size_t count, loff_t *data)
 {
 	char temp_buff[128] = { 0 };
-	uint32_t pdata =1;
-	if(!buffer){
+	uint32_t pdata = 1;
+	size_t len;
+
+	if (!buffer || count == 0)
 		return -EINVAL;
-	}
-	if (copy_from_user(temp_buff, buffer, count - 1)) {
+	len = min(count - 1, sizeof(temp_buff) - 1);
+	if (copy_from_user(temp_buff, buffer, len)) {
 		NVT_ERR("copy from user error!\n");
 		return -EFAULT;
 	}
@@ -1333,8 +1335,11 @@ static ssize_t aftersale_selftest_write(struct file *file, const char __user *bu
 				size_t count, loff_t *ppos)
 {
 	char temp_buf[20] = {0};
+
+	if (count >= sizeof(temp_buf))
+		return -EINVAL;
 	if (copy_from_user(temp_buf, buf, count)) {
-		return count;
+		return -EFAULT;
 	}
 	if(!strncmp("short", temp_buf, 5)){
 		aftersale_selftest = 1;
