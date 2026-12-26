@@ -5543,24 +5543,29 @@ static u32 clk_mt6991_get_chipid(void)
 {
 	struct device_node *node;
 	struct tag_chipid *chip_id = NULL;
-	int len;
+	int len = 0;
 	u32 chip_sw_ver = 0;
 
 	node = of_find_node_by_path("/chosen");
 	if (!node)
 		node = of_find_node_by_path("/chosen@0");
 	if (node) {
-		chip_id = (struct tag_chipid *) of_get_property(node, "atag,chipid", &len);
-		if (!chip_id) {
-			pr_info("%s could not found atag,chipid in chosen\n", __func__);
-			BUG_ON(1);
+		chip_id = (struct tag_chipid *)of_get_property(node, "atag,chipid",
+							       &len);
+		if (!chip_id || len < sizeof(*chip_id)) {
+			pr_info("%s could not find valid atag,chipid in chosen\n",
+				__func__);
+			chip_id = NULL;
 		}
+		of_node_put(node);
 	} else {
 		pr_info("%s chosen node not found in device tree\n", __func__);
 	}
 	if (chip_id) {
 		chip_sw_ver = chip_id->sw_ver;
 		pr_info("%s current sw version:0x%x\n", __func__, chip_sw_ver);
+	} else {
+		pr_info("%s fallback sw version:0x%x\n", __func__, chip_sw_ver);
 	}
 
 	return chip_sw_ver;
