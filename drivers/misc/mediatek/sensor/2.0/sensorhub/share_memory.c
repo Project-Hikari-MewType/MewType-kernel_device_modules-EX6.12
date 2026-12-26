@@ -161,6 +161,9 @@ static int share_mem_read_dram(struct share_mem *shm,
 
 	if (item_size != shm->item_size)
 		return -EIO;
+	if (!buffer_size || buffer_size % item_size ||
+	    rp >= buffer_size || wp >= buffer_size)
+		return -EIO;
 
 	if (wp == rp)
 		return 0;
@@ -222,6 +225,9 @@ static int share_mem_write_dram(struct share_mem *shm,
 
 	if (item_size != shm->item_size)
 		return -EIO;
+	if (!buffer_size || buffer_size % item_size ||
+	    rp >= buffer_size || wp >= buffer_size)
+		return -EIO;
 
 	/* remain 1 count */
 	while ((write < count) && ((wp + item_size) % buffer_size != rp)) {
@@ -265,7 +271,7 @@ int share_mem_flush(struct share_mem *shm, struct share_mem_notify *notify)
 {
 	int ret = 0;
 
-	if (!shm->base)
+	if (!shm->base || !notify)
 		return -EINVAL;
 
 	mutex_lock(&shm->lock);
@@ -277,8 +283,17 @@ int share_mem_flush(struct share_mem *shm, struct share_mem_notify *notify)
 int share_mem_init(struct share_mem *shm, struct share_mem_config *cfg)
 {
 	int ret = 0;
+	uint32_t usable_size;
 
-	if (!shm->name || !shm->item_size)
+	if (!shm || !cfg || !cfg->base || !shm->name || !shm->item_size)
+		return -EINVAL;
+	if (cfg->buffer_size <= offsetof(struct share_mem_base, data))
+		return -EINVAL;
+
+	usable_size = ((cfg->buffer_size -
+		offsetof(struct share_mem_base, data)) /
+		shm->item_size) * shm->item_size;
+	if (!usable_size)
 		return -EINVAL;
 
 	mutex_init(&shm->lock);
@@ -286,10 +301,7 @@ int share_mem_init(struct share_mem *shm, struct share_mem_config *cfg)
 	cfg->base->wp = 0;
 	cfg->base->rp = 0;
 	cfg->base->item_size = shm->item_size;
-	cfg->base->buffer_size =
-		(((long)cfg->buffer_size -
-		offsetof(struct share_mem_base, data)) /
-		shm->item_size) * shm->item_size;
+	cfg->base->buffer_size = usable_size;
 
 	shm->write_position = 0;
 	shm->last_write_position = 0;
@@ -372,13 +384,13 @@ int share_mem_config(void)
 		if (usage->payload_type >= MAX_SHARE_MEM_PAYLOAD_TYPE) {
 			pr_err("payload type %u invalid index %u\n",
 				usage->payload_type, i);
-			BUG_ON(1);
+			continue;
 		}
 		handle = &shm_handle[usage->payload_type];
 		if (!handle->handler) {
 			pr_err("payload type %u handler NULL index %u\n",
 				usage->payload_type, i);
-			BUG_ON(1);
+			continue;
 		}
 		memset(&cfg, 0, sizeof(cfg));
 		cfg.payload_type = usage->payload_type;
@@ -386,7 +398,11 @@ int share_mem_config(void)
 			(void *)(long)scp_get_reserve_mem_virt(usage->id);
 		cfg.buffer_size =
 			(uint32_t)scp_get_reserve_mem_size(usage->id);
-		BUG_ON(!cfg.base);
+		if (!cfg.base) {
+			pr_err("payload type %u reserve mem unavailable\n",
+				usage->payload_type);
+			continue;
+		}
 		ret = handle->handler(&cfg, handle->private_data);
 		if (ret < 0)
 			continue;
