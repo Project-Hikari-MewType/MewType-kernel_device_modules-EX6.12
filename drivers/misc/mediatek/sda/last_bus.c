@@ -389,7 +389,7 @@ static int lastbus_set_by_num(unsigned int bus_num, unsigned int time_scale)
 	struct lastbus_monitor *m = NULL;
 	void __iomem *base;
 
-	if (bus_num > my_cfg_lastbus.num_used_monitors) {
+	if (bus_num >= my_cfg_lastbus.num_used_monitors) {
 		pr_info("LastBus input index (%d) is out of bound!\n", bus_num + 1);
 		return 1;
 	}
@@ -409,7 +409,7 @@ static int lastbus_get_by_num(unsigned int bus_num)
 	struct lastbus_monitor *m = NULL;
 	void __iomem *base;
 
-	if (bus_num > my_cfg_lastbus.num_used_monitors) {
+	if (bus_num >= my_cfg_lastbus.num_used_monitors) {
 		pr_info("LastBus input index (%d) is out of bound!\n", bus_num + 1);
 		return 1;
 	}
@@ -473,9 +473,10 @@ static ssize_t last_bus_write(struct file *filp,
 		pr_notice("%s: copy error\n", __func__);
 		return -EFAULT;
 	}
+	buf[cnt] = '\0';
 
 	while ((name = strsep(&cur, " ")) != NULL) {
-		if (i > ARRAY_SIZE(lastbus_opt)) {
+		if (i >= ARRAY_SIZE(lastbus_opt)) {
 			pr_notice("Too many input elements.\n");
 			return -EINVAL;
 		}
