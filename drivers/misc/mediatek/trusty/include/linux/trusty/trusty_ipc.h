@@ -61,26 +61,36 @@ void ise_chan_put_txbuf(struct tipc_chan *chan, struct tipc_msg_buf *mb);
 
 static inline size_t mb_avail_space(struct tipc_msg_buf *mb)
 {
+	if (mb->wpos > mb->buf_sz)
+		return 0;
 	return mb->buf_sz - mb->wpos;
 }
 
 static inline size_t mb_avail_data(struct tipc_msg_buf *mb)
 {
+	if (mb->wpos < mb->rpos)
+		return 0;
 	return mb->wpos - mb->rpos;
 }
 
 static inline void *mb_put_data(struct tipc_msg_buf *mb, size_t len)
 {
-	void *pos = (u8 *)mb->buf_va + mb->wpos;
-	BUG_ON(mb->wpos + len > mb->buf_sz);
+	void *pos;
+
+	if (mb->wpos > mb->buf_sz || len > mb->buf_sz - mb->wpos)
+		return NULL;
+	pos = (u8 *)mb->buf_va + mb->wpos;
 	mb->wpos += len;
 	return pos;
 }
 
 static inline void *mb_get_data(struct tipc_msg_buf *mb, size_t len)
 {
-	void *pos = (u8 *)mb->buf_va + mb->rpos;
-	BUG_ON(mb->rpos + len > mb->wpos);
+	void *pos;
+
+	if (mb->rpos > mb->wpos || len > mb->wpos - mb->rpos)
+		return NULL;
+	pos = (u8 *)mb->buf_va + mb->rpos;
 	mb->rpos += len;
 	return pos;
 }

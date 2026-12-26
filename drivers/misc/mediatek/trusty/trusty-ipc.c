@@ -360,12 +360,15 @@ static struct tipc_msg_buf *vds_get_txbuf(struct tipc_virtio_dev *vds,
 
 	if (IS_ERR(mb))
 		return mb;
-
-	BUG_ON(!mb);
+	if (!mb)
+		return ERR_PTR(-EINVAL);
 
 	/* reset and reserve space for message header */
 	mb_reset(mb);
-	mb_put_data(mb, sizeof(struct tipc_msg_hdr));
+	if (!mb_put_data(mb, sizeof(struct tipc_msg_hdr))) {
+		vds_put_txbuf(vds, mb);
+		return ERR_PTR(-EMSGSIZE);
+	}
 
 	return mb;
 }
@@ -485,15 +488,18 @@ static struct tipc_chan *vds_create_channel(struct tipc_virtio_dev *vds,
 	return chan;
 }
 
-static void fill_msg_hdr(struct tipc_msg_buf *mb, u32 src, u32 dst)
+static int fill_msg_hdr(struct tipc_msg_buf *mb, u32 src, u32 dst)
 {
 	struct tipc_msg_hdr *hdr = mb_get_data(mb, sizeof(*hdr));
 
+	if (!hdr)
+		return -EMSGSIZE;
 	hdr->src = src;
 	hdr->dst = dst;
 	hdr->len = mb_avail_data(mb);
 	hdr->flags = 0;
 	hdr->reserved = 0;
+	return 0;
 }
 
 /*****************************************************************************/
@@ -558,7 +564,9 @@ int ise_chan_queue_msg(struct tipc_chan *chan, struct tipc_msg_buf *mb)
 	mutex_lock(&chan->lock);
 	switch (chan->state) {
 	case TIPC_CONNECTED:
-		fill_msg_hdr(mb, chan->local, chan->remote);
+		err = fill_msg_hdr(mb, chan->local, chan->remote);
+		if (err)
+			break;
 		err = vds_queue_txbuf(chan->vds, mb);
 		ISE_FOOTPRINT("srv='%s', ree=%d, ise=%d (%d)\n",
 			chan->srv_name, chan->local, chan->remote, err);
@@ -601,7 +609,15 @@ int ise_chan_connect(struct tipc_chan *chan, const char *name)
 		return PTR_ERR(txbuf);
 
 	/* reserve space for connection request control message */
+	if (sizeof(*msg) + sizeof(*body) > mb_avail_space(txbuf)) {
+		ise_chan_put_txbuf(chan, txbuf);
+		return -EMSGSIZE;
+	}
 	msg = mb_put_data(txbuf, sizeof(*msg) + sizeof(*body));
+	if (!msg) {
+		ise_chan_put_txbuf(chan, txbuf);
+		return -EMSGSIZE;
+	}
 	body = (struct tipc_conn_req_body *)msg->body;
 
 	/* fill message */
@@ -617,7 +633,11 @@ int ise_chan_connect(struct tipc_chan *chan, const char *name)
 		/* save service name we are connecting to */
 		strcpy(chan->srv_name, body->name);
 
-		fill_msg_hdr(txbuf, chan->local, TIPC_CTRL_ADDR);
+		err = fill_msg_hdr(txbuf, chan->local, TIPC_CTRL_ADDR);
+		if (err) {
+			ISE_FOOTPRINT("failed to fill msg hdr (%d)\n", err);
+			break;
+		}
 		err = vds_queue_txbuf(chan->vds, txbuf);
 		ISE_FOOTPRINT("to='%s', ree=%d, ise=%d (CONN_REQ)\n",
 			body->name, chan->local, TIPC_CTRL_ADDR);
@@ -679,10 +699,19 @@ int ise_chan_shutdown(struct tipc_chan *chan)
 	if (IS_ERR(txbuf))
 		return PTR_ERR(txbuf);
 
+	if (sizeof(*msg) + sizeof(*body) > mb_avail_space(txbuf)) {
+		ise_chan_put_txbuf(chan, txbuf);
+		return -EMSGSIZE;
+	}
+
 	mutex_lock(&chan->lock);
 	if (chan->state == TIPC_CONNECTED || chan->state == TIPC_CONNECTING) {
 		/* reserve space for disconnect request control message */
 		msg = mb_put_data(txbuf, sizeof(*msg) + sizeof(*body));
+		if (!msg) {
+			err = -EMSGSIZE;
+			goto out;
+		}
 		body = (struct tipc_disc_req_body *)msg->body;
 
 		msg->type = TIPC_CTRL_MSGTYPE_DISC_REQ;
@@ -692,8 +721,9 @@ int ise_chan_shutdown(struct tipc_chan *chan)
 		ISE_FOOTPRINT("srv='%s', ree=%d, ise=%d (%d)(DISC_REQ)\n",
 			chan->srv_name, chan->local, chan->remote, chan->state);
 
-		fill_msg_hdr(txbuf, chan->local, TIPC_CTRL_ADDR);
-		err = vds_queue_txbuf(chan->vds, txbuf);
+		err = fill_msg_hdr(txbuf, chan->local, TIPC_CTRL_ADDR);
+		if (!err)
+			err = vds_queue_txbuf(chan->vds, txbuf);
 		if (err) {
 			/* this should never happen */
 			pr_err("%s: failed to queue tx buffer (%d)\n",
@@ -704,6 +734,7 @@ int ise_chan_shutdown(struct tipc_chan *chan)
 		pr_err("%s: unexpected channel state %d (%d)\n",
 			__func__, chan->state, err);
 	}
+out:
 	chan->state = TIPC_STALE;
 	mutex_unlock(&chan->lock);
 
@@ -739,7 +770,7 @@ struct tipc_dn_chan {
 
 static int dn_wait_for_reply(struct tipc_dn_chan *dn, int timeout)
 {
-	int ret;
+	int ret = 0;
 	int max_retry;
 
 	if (timeout < 0)
@@ -1017,8 +1048,14 @@ static ssize_t txbuf_write_iter(struct tipc_msg_buf *txbuf,
 		return -EMSGSIZE;
 
 	/* copy in message data */
-	if (copy_from_iter(mb_put_data(txbuf, len), len, iter) != len)
-		return -EFAULT;
+	{
+		void *dst = mb_put_data(txbuf, len);
+
+		if (!dst)
+			return -EMSGSIZE;
+		if (copy_from_iter(dst, len, iter) != len)
+			return -EFAULT;
+	}
 
 	return len;
 }
@@ -1032,8 +1069,8 @@ static long filp_send_ioctl(struct file *filp,
 	struct iov_iter iter;
 	struct trusty_shdm *shm = NULL;
 	struct tipc_dn_chan *dn = filp->private_data;
-	struct tipc_virtio_dev *vds = dn->chan->vds;
-	struct device *dev = &vds->vdev->dev;
+	struct tipc_virtio_dev *vds;
+	struct device *dev;
 	struct tipc_msg_buf *txbuf = NULL;
 	struct dma_buf *dmabuf = NULL;
 	struct iosys_map map;
@@ -1047,7 +1084,12 @@ static long filp_send_ioctl(struct file *filp,
 	if (copy_from_user(&req, arg, sizeof(req)))
 		return -EFAULT;
 
-	if (req.shm_cnt > U16_MAX || req.iov_cnt > U16_MAX)
+	if (!dn || !dn->chan || !dn->chan->vds || !dn->chan->vds->vdev)
+		return -ENODEV;
+	vds = dn->chan->vds;
+	dev = &vds->vdev->dev;
+
+	if (!req.shm_cnt || req.shm_cnt > U16_MAX || req.iov_cnt > U16_MAX)
 		return -E2BIG;
 
 	dev_dbg(dev, "%s: req.shm_cnt 0x%llx\n", __func__, req.shm_cnt);
@@ -1063,9 +1105,10 @@ static long filp_send_ioctl(struct file *filp,
 	}
 	dev_dbg(dev, "%s: shm->size 0x%llx\n", __func__, shm->size);
 
-	if (shm->size > MAX_ELF_SZ) {
-		pr_err("%s: size (0x%llx) is over than MAX (0x%x)\n", __func__, shm->size, MAX_ELF_SZ);
-		ret = -ENOMEM;
+	if (!shm->size || shm->size > MAX_ELF_SZ) {
+		pr_err("%s: invalid size (0x%llx), max (0x%x)\n",
+			__func__, shm->size, MAX_ELF_SZ);
+		ret = -EINVAL;
 		goto load_shm_args_failed;
 	}
 
@@ -1076,14 +1119,27 @@ static long filp_send_ioctl(struct file *filp,
 		goto dma_buf_get_failed;
 	}
 
+	if (shm->size > dmabuf->size) {
+		dev_err(dev, "%s: size (0x%llx) exceeds dmabuf size (0x%zx)\n",
+			__func__, shm->size, dmabuf->size);
+		ret = -EINVAL;
+		goto dma_buf_put_failed;
+	}
+
 	memset(&map, 0, sizeof(struct iosys_map));
 	if (dma_buf_vmap(dmabuf, &map)) {
 		dev_err(dev, "%s: dma_buf_vmap failed\n", __func__);
 		ret = -ENOMEM;
-		goto dma_buf_vmap_failed;
+		goto dma_buf_put_failed;
 	}
 	va = (__u64 *)map.vaddr;
-	dev_dbg(dev, "%s: *va 0x%llx\n", __func__, *va);
+	if (!va) {
+		dev_err(dev, "%s: dma_buf_vmap returned NULL\n", __func__);
+		ret = -ENOMEM;
+		goto trusty_shm_alloc_failed;
+	}
+	if (shm->size >= sizeof(*va))
+		dev_dbg(dev, "%s: *va 0x%llx\n", __func__, *va);
 
 	// shm_vaddr = trusty_shm_alloc((size_t)shm->size, GFP_KERNEL | __GFP_ZERO);
 	if (shm_vaddr == NULL) {
@@ -1142,7 +1198,7 @@ trusty_elf_init_failed:
 	// trusty_shm_free(shm_vaddr, (size_t)shm->size);
 trusty_shm_alloc_failed:
 	dma_buf_vunmap(dmabuf, &map);
-dma_buf_vmap_failed:
+dma_buf_put_failed:
 	if (!IS_ERR_OR_NULL(dmabuf))
 		dma_buf_put(dmabuf);
 dma_buf_get_failed:
@@ -1273,10 +1329,15 @@ static ssize_t tipc_read_iter(struct kiocb *iocb, struct iov_iter *iter)
 		goto out;
 	}
 
-	if (copy_to_iter(mb_get_data(mb, len), len, iter) != len) {
+	if (mb->rpos > mb->wpos || len > mb->wpos - mb->rpos) {
+		ret = -EIO;
+		goto out;
+	}
+	if (copy_to_iter((u8 *)mb->buf_va + mb->rpos, len, iter) != len) {
 		ret = -EFAULT;
 		goto out;
 	}
+	mb_get_data(mb, len);
 
 	ret = len;
 	list_del(&mb->node);
@@ -1318,9 +1379,17 @@ static ssize_t tipc_write_iter(struct kiocb *iocb, struct iov_iter *iter)
 	}
 
 	/* copy in message data */
-	if (copy_from_iter(mb_put_data(txbuf, len), len, iter) != len) {
-		ret = -EFAULT;
-		goto err_out;
+	{
+		void *dst = mb_put_data(txbuf, len);
+
+		if (!dst) {
+			ret = -EMSGSIZE;
+			goto err_out;
+		}
+		if (copy_from_iter(dst, len, iter) != len) {
+			ret = -EFAULT;
+			goto err_out;
+		}
 	}
 
 	/* queue message */
@@ -1379,7 +1448,9 @@ static int tipc_release(struct inode *inode, struct file *filp)
 	dn_shutdown(dn);
 
 	/* free all pending buffers */
+	mutex_lock(&dn->lock);
 	_free_msg_buf_list(&dn->rx_msg_queue);
+	mutex_unlock(&dn->lock);
 
 	/* shutdown channel  */
 	ise_chan_shutdown(dn->chan);
@@ -1417,6 +1488,8 @@ static void _cleanup_vq(struct virtqueue *vq)
 {
 	struct tipc_msg_buf *mb;
 
+	if (!vq)
+		return;
 	while ((mb = virtqueue_detach_unused_buf(vq)) != NULL)
 		_free_msg_buf(mb);
 }
@@ -1707,10 +1780,13 @@ static int _handle_rxbuf(struct tipc_virtio_dev *vds,
 
 	/* reset buffer and put data  */
 	mb_reset(rxbuf);
-	mb_put_data(rxbuf, rxlen);
+	if (!mb_put_data(rxbuf, rxlen))
+		goto drop_it;
 
 	/* get message header */
 	msg = mb_get_data(rxbuf, sizeof(*msg));
+	if (!msg)
+		goto drop_it;
 	if (mb_avail_data(rxbuf) != msg->len) {
 		dev_warn(dev, "inbound msg length mismatch: (%d vs. %d)\n",
 			 (uint) mb_avail_data(rxbuf), (uint)msg->len);
@@ -1730,10 +1806,20 @@ static int _handle_rxbuf(struct tipc_virtio_dev *vds,
 		if (chan) {
 			ISE_FOOTPRINT("srv='%s', ree=%d, ise=%d (%d)\n",
 				chan->srv_name, chan->local, chan->remote, chan->state);
+			if (!chan->ops || !chan->ops->handle_msg) {
+				dev_err(dev, "channel %u has no message handler\n",
+					msg->dst);
+				kref_put(&chan->refcount, _free_chan);
+				goto drop_it;
+			}
 			/* handle it */
 			rxbuf = chan->ops->handle_msg(chan->ops_arg, rxbuf);
-			BUG_ON(!rxbuf);
 			kref_put(&chan->refcount, _free_chan);
+			if (!rxbuf) {
+				dev_err(dev, "channel %u handler dropped rx buffer\n",
+					msg->dst);
+				return -EIO;
+			}
 		}
 	}
 
@@ -1825,6 +1911,14 @@ static int tipc_virtio_probe(struct virtio_device *vdev)
 
 	/* get configuration if present */
 	vdev->config->get(vdev, 0, &config, sizeof(config));
+	if (config.msg_buf_max_size < sizeof(struct tipc_msg_hdr) +
+			sizeof(struct tipc_ctrl_msg) +
+			sizeof(struct tipc_conn_req_body)) {
+		dev_err(&vdev->dev, "invalid msg_buf_max_size: %u\n",
+			config.msg_buf_max_size);
+		err = -EINVAL;
+		goto err_find_vqs;
+	}
 
 	/* copy dev name */
 	strncpy(vds->cdev_name, config.dev_name, sizeof(vds->cdev_name));
@@ -1842,6 +1936,9 @@ static int tipc_virtio_probe(struct virtio_device *vdev)
 	vds->msg_buf_max_sz = config.msg_buf_max_size;
 	vds->msg_buf_max_cnt = virtqueue_get_vring_size(vds->txvq);
 
+	vdev->priv = vds;
+	vds->state = VDS_OFFLINE;
+
 	/* set up the receive buffers */
 	for (i = 0; i < virtqueue_get_vring_size(vds->rxvq); i++) {
 		struct scatterlist sg;
@@ -1856,17 +1953,23 @@ static int tipc_virtio_probe(struct virtio_device *vdev)
 
 		sg_init_one(&sg, rxbuf->buf_va, rxbuf->buf_sz);
 		err = virtqueue_add_inbuf(vds->rxvq, &sg, 1, rxbuf, GFP_KERNEL);
-		WARN_ON(err); /* sanity check; this can't really happen */
+		if (err) {
+			dev_err(&vdev->dev, "failed to add rx buffer: %d\n", err);
+			_free_msg_buf(rxbuf);
+			goto err_free_rx_buffers;
+		}
 	}
-
-	vdev->priv = vds;
-	vds->state = VDS_OFFLINE;
 
 	dev_dbg(&vdev->dev, "%s: done\n", __func__);
 	return 0;
 
 err_free_rx_buffers:
+	_go_offline(vds);
+	vdev->priv = NULL;
+	vdev->config->reset(vdev);
 	_cleanup_vq(vds->rxvq);
+	_cleanup_vq(vds->txvq);
+	vdev->config->del_vqs(vdev);
 err_find_vqs:
 	kref_put(&vds->refcount, _free_vds);
 	return err;
@@ -1875,6 +1978,9 @@ err_find_vqs:
 static void tipc_virtio_remove(struct virtio_device *vdev)
 {
 	struct tipc_virtio_dev *vds = vdev->priv;
+
+	if (!vds)
+		return;
 
 	_go_offline(vds);
 
@@ -1891,7 +1997,8 @@ static void tipc_virtio_remove(struct virtio_device *vdev)
 	_cleanup_vq(vds->txvq);
 	_free_msg_buf_list(&vds->free_buf_list);
 
-	vdev->config->del_vqs(vds->vdev);
+	vdev->config->del_vqs(vdev);
+	vdev->priv = NULL;
 
 	kref_put(&vds->refcount, _free_vds);
 }

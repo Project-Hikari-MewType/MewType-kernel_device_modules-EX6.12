@@ -52,6 +52,7 @@ struct trusty_ctx {
 	struct work_struct	kick_vqs_dbg;
 	struct workqueue_struct	*kick_wq_dbg;
 	unsigned long vring_dbg;
+	struct dentry		*debugfs_root;
 };
 
 struct trusty_vring {
@@ -158,6 +159,8 @@ static int ise_call_notify(struct notifier_block *nb,
 
 	tctx = container_of(nb, struct trusty_ctx, ise_call_notifier);
 	if (action == TRUSTY_CALL_RETURNED) {
+		if (!tctx->kick_wq_dbg)
+			return NOTIFY_DONE;
 		dev_info(tctx->dev, "%s: queue_work vring %lu\n", __func__, vring);
 		tctx->vring_dbg = vring;
 		queue_work(tctx->kick_wq_dbg, &tctx->kick_vqs_dbg);
@@ -318,7 +321,11 @@ static int trusty_virtio_finalize_features(struct virtio_device *vdev)
 	struct trusty_vdev *tvdev = vdev_to_tvdev(vdev);
 
 	/* Make sure we don't have any features > 32 bits! */
-	BUG_ON((u32)vdev->features != vdev->features);
+	if ((u32)vdev->features != vdev->features) {
+		dev_err(&vdev->dev, "features 0x%llx exceed 32 bits\n",
+			(unsigned long long)vdev->features);
+		return -EINVAL;
+	}
 
 	tvdev->vdev_descr->gfeatures = vdev->features;
 	return 0;
@@ -333,10 +340,11 @@ static void trusty_virtio_get_config(struct virtio_device *vdev,
 	dev_dbg(&vdev->dev, "%s: %d bytes @ offset %d\n",
 		__func__, len, offset);
 
-	if (tvdev->config) {
-		if (offset + len <= tvdev->config_len)
-			memcpy(buf, tvdev->config + offset, len);
-	}
+	if (tvdev->config && offset <= tvdev->config_len &&
+	    len <= tvdev->config_len - offset)
+		memcpy(buf, tvdev->config + offset, len);
+	else
+		memset(buf, 0, len);
 }
 
 static void trusty_virtio_set_config(struct virtio_device *vdev,
@@ -552,6 +560,7 @@ static int trusty_parse_device_descr(struct trusty_ctx *tctx,
 				     void *descr_va, size_t descr_sz)
 {
 	u32 i;
+	int ret;
 	struct resource_table *descr = descr_va;
 
 	if (descr_sz < sizeof(*descr)) {
@@ -624,7 +633,12 @@ static int trusty_parse_device_descr(struct trusty_ctx *tctx,
 		vr = (struct fw_rsc_vdev_vring *)vd->vring;
 		cfg = (void *)(vr + vd->num_of_vrings);
 
-		trusty_virtio_add_device(tctx, vd, vr, cfg);
+		ret = trusty_virtio_add_device(tctx, vd, vr, cfg);
+		if (ret) {
+			dev_err(tctx->dev, "failed (%d) to add virtio device\n",
+				ret);
+			return ret;
+		}
 	}
 
 	return 0;
@@ -671,6 +685,12 @@ static int trusty_virtio_add_devices(struct trusty_ctx *tctx)
 	}
 
 	descr_sz = (size_t)ret;
+	if (!descr_sz || descr_sz > descr_buf_sz) {
+		dev_err(tctx->dev, "invalid descr size %zu (max %zu)\n",
+			descr_sz, descr_buf_sz);
+		ret = -ENODEV;
+		goto err_load_descr;
+	}
 
 	mutex_lock(&tctx->mlock);
 
@@ -717,7 +737,6 @@ static int trusty_virtio_add_devices(struct trusty_ctx *tctx)
 err_start_virtio:
 	ise_notifier_unregister(tctx->dev->parent,
 					&tctx->ise_call_notifier);
-	cancel_work_sync(&tctx->kick_vqs_dbg);
 err_register_ise_notifier:
 	ise_call_notifier_unregister(tctx->dev->parent,
 					&tctx->call_notifier);
@@ -772,6 +791,8 @@ static ssize_t trusty_virtio_dbg_write(struct file *filp,
 		return -EINVAL;
 	if (kstrtoul(vring_str, 10, &vring))
 		return -EINVAL;
+	if (cpu >= nr_cpu_ids)
+		return -EINVAL;
 
 	dev_info(tctx->dev, "%s: queue_work_on cpu %lu vring %lu\n",
 		__func__, cpu, vring);
@@ -815,6 +836,7 @@ static int trusty_virtio_probe(struct platform_device *pdev)
 	INIT_LIST_HEAD(&tctx->vdev_list);
 	INIT_WORK(&tctx->check_vqs, check_all_vqs);
 	INIT_WORK(&tctx->kick_vqs, kick_vqs);
+	INIT_WORK(&tctx->kick_vqs_dbg, kick_vqs_dbg);
 	platform_set_drvdata(pdev, tctx);
 
 	tctx->check_wq = alloc_workqueue("trusty-check-wq", WQ_UNBOUND, 0);
@@ -840,39 +862,41 @@ static int trusty_virtio_probe(struct platform_device *pdev)
 
 	if (IS_ERR(node)) {
 		dev_err(&pdev->dev, "Failed to find device node\n");
-		goto err_add_devices;
+		ret = PTR_ERR(node);
+		goto err_added_devices;
 	}
 
 	infracfg_base = of_iomap(node, 0);
 	if (infracfg_base == NULL) {
 		dev_err(&pdev->dev, "Failed to parse register\n");
-		goto err_add_devices;
+		ret = -ENODEV;
+		goto err_added_devices;
 	}
 
 	irq = irq_of_parse_and_map(node, 0);
 	if (!irq) {
 		dev_err(&pdev->dev, "Failed to parse interrupt\n");
-		goto err_add_devices;
+		ret = -ENODEV;
+		goto err_added_devices;
 	}
 
-	ret = devm_request_irq(&pdev->dev, irq,
-			(irq_handler_t)trusty_virtio_irq_handler,
+	ret = devm_request_irq(&pdev->dev, irq, trusty_virtio_irq_handler,
 			IRQF_TRIGGER_NONE, "trusty_virtio", tctx);
 	if (ret) {
 		dev_err(&pdev->dev, "Failed to request irq\n");
-		goto err_add_devices;
+		goto err_added_devices;
 	}
 
 	ret = of_property_read_u32(node, "apmcu-offset", &apmcu_offset);
 	if (ret) {
 		dev_err(&pdev->dev, "Failed to read apmcu-offset\n");
-		goto err_add_devices;
+		goto err_added_devices;
 	}
 
 	ret = of_property_read_u32(node, "apmcu-ack", &apmcu_ack);
 	if (ret) {
 		dev_err(&pdev->dev, "Failed to read apmcu-ack\n");
-		goto err_add_devices;
+		goto err_added_devices;
 	}
 
 	tctx->kick_wq_dbg = alloc_workqueue("trusty-kick-wq-dbg",
@@ -883,18 +907,17 @@ static int trusty_virtio_probe(struct platform_device *pdev)
 		goto err_create_kick_wq_dbg;
 	}
 
-	INIT_WORK(&tctx->kick_vqs_dbg, kick_vqs_dbg);
-
 	debugfs_root = debugfs_create_dir("trusty-virtio", NULL);
-	if (!IS_ERR_OR_NULL(debugfs_root)) {
-		debugfs_create_file("kick", 0600, debugfs_root, tctx,
-			&trusty_virtio_dbg_fops);
-	} else {
+	if (IS_ERR(debugfs_root)) {
 		dev_err(&pdev->dev, "debugfs_create_dir '%s' failed ret %ld\n",
 			"trusty-virtio", PTR_ERR(debugfs_root));
 		ret = PTR_ERR(debugfs_root);
 		goto err_create_debugfs;
 	}
+	tctx->debugfs_root = debugfs_root;
+	if (debugfs_root)
+		debugfs_create_file("kick", 0600, debugfs_root, tctx,
+			&trusty_virtio_dbg_fops);
 
 	dev_info(&pdev->dev, "initializing done\n");
 	return 0;
@@ -902,8 +925,25 @@ static int trusty_virtio_probe(struct platform_device *pdev)
 err_create_debugfs:
 	destroy_workqueue(tctx->kick_wq_dbg);
 err_create_kick_wq_dbg:
+err_added_devices:
+	ise_notifier_unregister(tctx->dev->parent,
+					&tctx->ise_call_notifier);
+	cancel_work_sync(&tctx->kick_vqs_dbg);
+	ise_call_notifier_unregister(tctx->dev->parent,
+					&tctx->call_notifier);
+	cancel_work_sync(&tctx->check_vqs);
 	trusty_virtio_remove_devices(tctx);
+	cancel_work_sync(&tctx->kick_vqs);
+	if (tctx->shared_va) {
+		trusty_virtio_stop(tctx, tctx->shared_va, tctx->shared_sz);
+		trusty_shm_free(tctx->shared_va, tctx->shared_sz);
+		tctx->shared_va = NULL;
+	}
 err_add_devices:
+	if (infracfg_base) {
+		iounmap(infracfg_base);
+		infracfg_base = NULL;
+	}
 	destroy_workqueue(tctx->kick_wq);
 err_create_kick_wq:
 	destroy_workqueue(tctx->check_wq);
@@ -915,6 +955,9 @@ err_create_check_wq:
 static void trusty_virtio_remove(struct platform_device *pdev)
 {
 	struct trusty_ctx *tctx = platform_get_drvdata(pdev);
+
+	if (!tctx)
+		return;
 
 	dev_err(&pdev->dev, "removing\n");
 
@@ -930,9 +973,17 @@ static void trusty_virtio_remove(struct platform_device *pdev)
 	trusty_virtio_remove_devices(tctx);
 	cancel_work_sync(&tctx->kick_vqs);
 
+	debugfs_remove_recursive(tctx->debugfs_root);
+	tctx->debugfs_root = NULL;
+
 	/* destroy workqueues */
+	destroy_workqueue(tctx->kick_wq_dbg);
 	destroy_workqueue(tctx->kick_wq);
 	destroy_workqueue(tctx->check_wq);
+	if (infracfg_base) {
+		iounmap(infracfg_base);
+		infracfg_base = NULL;
+	}
 
 	/* notify remote that shared area goes away */
 	/* do not wake up ise during device shutdown */
