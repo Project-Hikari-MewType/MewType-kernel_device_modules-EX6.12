@@ -712,11 +712,19 @@ static int mt6991_scpsys_spm_probe(struct platform_device *pdev)
 	if (ret)
 		return ret;
 
-	pd_data = &scp->pd_data;
+	WRITE_ONCE(pd_data, &scp->pd_data);
 
 	for (i = 0, sd = soc->subdomains; i < soc->num_subdomains; i++, sd++) {
-		ret = pm_genpd_add_subdomain(pd_data->domains[sd->origin],
-					     pd_data->domains[sd->subdomain]);
+		struct genpd_onecell_data *cur = &scp->pd_data;
+
+		if (sd->origin >= soc->num_domains ||
+		    sd->subdomain >= soc->num_domains) {
+			dev_err(&pdev->dev, "Invalid subdomain: %u -> %u\n",
+				sd->origin, sd->subdomain);
+			return -EINVAL;
+		}
+		ret = pm_genpd_add_subdomain(cur->domains[sd->origin],
+					     cur->domains[sd->subdomain]);
 		if (ret && IS_ENABLED(CONFIG_PM)) {
 			dev_err(&pdev->dev, "Failed to add subdomain: %d\n",
 				ret);
@@ -739,16 +747,26 @@ static struct platform_driver mt6991_scpsys_spm_drv = {
 
 struct generic_pm_domain *mt6991_mmup_get_power_domain(void)
 {
+	struct genpd_onecell_data *data = READ_ONCE(pd_data);
+	unsigned int idx;
 
-	if (pd_data->num_domains == MT6991_SPM_POWER_DOMAIN_NR)
-		return pd_data->domains[MT6991_POWER_DOMAIN_MM_PROC_DORMANT];
-	else if (pd_data->num_domains == MT6991_NONPBUS_POWER_DOMAIN_NR)
-		return pd_data->domains[MT6991_NONPBUS_POWER_DOMAIN_MM_PROC_DORMANT];
+	if (!data || !data->domains)
+		return NULL;
+
+	if (data->num_domains == MT6991_SPM_POWER_DOMAIN_NR)
+		idx = MT6991_POWER_DOMAIN_MM_PROC_DORMANT;
+	else if (data->num_domains == MT6991_NONPBUS_POWER_DOMAIN_NR)
+		idx = MT6991_NONPBUS_POWER_DOMAIN_MM_PROC_DORMANT;
 	else {
-		pr_err("%s: Unexpected pd_data->num_domains(%d)\n", __func__, pd_data->num_domains);
-		BUG_ON(1);
+		pr_err("%s: Unexpected pd_data->num_domains(%d)\n", __func__,
+		       data->num_domains);
+		return ERR_PTR(-EINVAL);
 	}
 
+	if (idx >= data->num_domains || !data->domains[idx])
+		return ERR_PTR(-ENOENT);
+
+	return data->domains[idx];
 }
 EXPORT_SYMBOL_GPL(mt6991_mmup_get_power_domain);
 

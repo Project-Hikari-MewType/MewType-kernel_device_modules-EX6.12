@@ -1103,6 +1103,10 @@ static int mt6991_scpsys_mmpc_probe(struct platform_device *pdev)
 	pd_data = &scp->pd_data;
 	/* add mmup as parent of mminfra&disp vcore */
 	mmup_pd = mt6991_mmup_get_power_domain();
+	if (!mmup_pd)
+		return -EPROBE_DEFER;
+	if (IS_ERR(mmup_pd))
+		return PTR_ERR(mmup_pd);
 	ret = pm_genpd_add_subdomain(mmup_pd, pd_data->domains[MT6991_POWER_DOMAIN_MM_INFRA_AO]);
 	if (ret && IS_ENABLED(CONFIG_PM)) {
 		dev_err(&pdev->dev, "Failed to add subdomain: %d\n",
