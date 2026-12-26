@@ -112,7 +112,7 @@ static int __mfg0_on_if_not_duplicate(void)
 			udelay(1);
 			if (++i > GPUEB_WAIT_TIMEOUT) {
 				gpueb_log_e(GHPM_SWWA_TAG, "wait mfg0 off finish timeout");
-				ret = GHPM_DUPLICATE_ON_ERR;
+				return GHPM_DUPLICATE_ON_ERR;
 			}
 		}
 		gpueb_log_d(GHPM_SWWA_TAG, "mfg0_pwr_con(0x%x), pwr cnt=%d, progress=%d",
@@ -127,7 +127,6 @@ static int __mfg0_on_if_not_duplicate(void)
 			0, 0, 0, 0, 0, 0, &res);
 		atomic_set(&g_progress_status, POWER_ON_IN_PROGRESS);
 		gpueb_log_d(GHPM_SWWA_TAG, "ghpm swwa on done");
-		atomic_set(&g_progress_status, POWER_ON_IN_PROGRESS);
 		ret = GHPM_SUCCESS;
 	} else {
 		gpueb_log_e(GHPM_SWWA_TAG, "power/power_cnt not aligned");
@@ -215,6 +214,7 @@ static int __ghpm_swwa_ctrl(enum ghpm_state power, enum mfg0_off_state off_state
 					gpueb_log_e(GHPM_SWWA_TAG, "is_gpueb_wfi: 0x%s",
 						is_gpueb_wfi()? "true": "false");
 					gpueb_dump_status(NULL, NULL, 0);
+					ret = GHPM_OFF_EB_IPI_ERR;
 					goto done_unlock;
 				}
 			}
@@ -247,7 +247,6 @@ done_unlock:
 		__dump_ghpm_info();
 		__dump_mfg_pwr_sta();
 		gpueb_dump_status(NULL, NULL, 0);
-		BUG_ON(1);
 	}
 
 	return ret;
@@ -322,7 +321,6 @@ wait_err:
 	__dump_ghpm_info();
 	__dump_mfg_pwr_sta();
 	gpueb_dump_status(NULL, NULL, 0);
-	BUG_ON(1);
 	return WAIT_TIMEOUT;
 }
 

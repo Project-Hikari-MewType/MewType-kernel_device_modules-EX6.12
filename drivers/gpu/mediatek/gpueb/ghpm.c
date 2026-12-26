@@ -115,7 +115,6 @@ static void __ghpm_assert(void)
 	__dump_ghpm_info();
 	__dump_mfg_pwr_sta();
 	gpueb_dump_status(NULL, NULL, 0);
-	BUG_ON(1);
 }
 
 static void __ghpm_enable(void)
@@ -183,7 +182,7 @@ static int __trigger_ghpm_on(void)
 	return GHPM_SUCCESS;
 }
 
-static void __ghpm_off_on_recovery(void)
+static int __ghpm_off_on_recovery(void)
 {
 	int i = 0;
 
@@ -212,7 +211,7 @@ static void __ghpm_off_on_recovery(void)
 		udelay(1);
 		if (++i > GPUEB_WAIT_TIMEOUT) {
 			gpueb_log_e(GHPM_TAG, "Wait MFG0 off failed when try to recovery");
-			__ghpm_assert();
+			return -ETIMEDOUT;
 		}
 	}
 
@@ -230,9 +229,11 @@ static void __ghpm_off_on_recovery(void)
 		udelay(1);
 		if (++i > GPUEB_WAIT_TIMEOUT) {
 			gpueb_log_e(GHPM_TAG, "Wait MFG0 off then on failed when try to recovery");
-			__ghpm_assert();
+			return -ETIMEDOUT;
 		}
 	}
+
+	return 0;
 }
 
 static int __mfg0_on_if_not_duplicate(void)
@@ -253,7 +254,7 @@ static int __mfg0_on_if_not_duplicate(void)
 			udelay(1);
 			if (++i > GPUEB_WAIT_TIMEOUT) {
 				gpueb_log_e(GHPM_TAG, "wait ghpm off mfg0 finish timeout");
-				ret = GHPM_DUPLICATE_ON_ERR;
+				return GHPM_DUPLICATE_ON_ERR;
 			}
 		}
 		gpueb_log_d(GHPM_TAG, "mfg0_pwr_con(0x%x), pwr cnt=%d, progress=%d",
@@ -347,8 +348,14 @@ done_unlock:
 
 	raw_spin_unlock_irqrestore(&ghpm_lock, g_pwr_irq_flags);
 
-	if (ret != GHPM_SUCCESS)
+	if (ret != GHPM_SUCCESS) {
+		/* Roll back the power reference count so a later retry can work. */
+		if (power == GHPM_ON)
+			atomic_dec(&g_power_count);
+		else if (power == GHPM_OFF)
+			atomic_inc(&g_power_count);
 		__ghpm_assert();
+	}
 
 	return ret;
 }
@@ -417,7 +424,8 @@ static int __wait_gpueb(enum gpueb_low_power_event event)
 					__dump_mfg_pwr_sta();
 					gpueb_dump_status(NULL, NULL, 0);
 					__ghpm_timestamp_monitor(GHPM_OFF_ON_RECOVERY);
-					__ghpm_off_on_recovery();
+					if (__ghpm_off_on_recovery())
+						goto wait_err;
 
 					recovery_flag = 1;
 					g_gpueb_resume_fail_recovery_times++;
