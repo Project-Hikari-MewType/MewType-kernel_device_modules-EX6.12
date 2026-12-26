@@ -27,6 +27,16 @@
 
 static void ipi_isr_cb(struct mtk_mbox_pin_recv *pin, void *priv);
 
+static bool ipi_chan_valid(struct mtk_ipi_device *ipidev, int ipi_id)
+{
+	unsigned int count;
+
+	if (!ipidev || !ipidev->table || !ipidev->mrpdev)
+		return false;
+
+	count = ipidev->mrpdev->rpdev.src;
+	return ipi_id >= 0 && (unsigned int)ipi_id < count;
+}
 
 static void ipi_monitor(struct mtk_ipi_device *ipidev, int id, int stage)
 {
@@ -117,6 +127,9 @@ void ipi_monitor_dump(struct mtk_ipi_device *ipidev)
 	unsigned long flags = 0;
 	struct mtk_ipi_chan_table *chan;
 
+	if (!ipidev || !ipidev->table || !ipidev->mrpdev)
+		return;
+
 	ipi_chan_count = ipidev->mrpdev->rpdev.src;
 
 	pr_info("%s dump IPIMonitor:\n", ipidev->name);
@@ -148,11 +161,34 @@ int mtk_ipi_device_register(struct mtk_ipi_device *ipidev,
 	struct mtk_rpmsg_device *mtk_rpdev;
 	struct mtk_rpmsg_channel_info *mtk_rpchan;
 
-	if (!mbox || !ipi_chan_count)
+	if (!ipidev || !pdev || !mbox || !ipi_chan_count)
 		return -EINVAL;
 
 	if (!ipidev->name)
 		return -ENXIO;
+
+	if ((!mbox->pin_send_table && mbox->send_count) ||
+	    (!mbox->pin_recv_table && mbox->recv_count))
+		return -EINVAL;
+
+	for (index = 0; index < mbox->send_count; index++) {
+		if (mbox->pin_send_table[index].chan_id >= ipi_chan_count) {
+			pr_err("%s invalid send pin chan_id %u (count %u)\n",
+				ipidev->name,
+				mbox->pin_send_table[index].chan_id,
+				ipi_chan_count);
+			return -EINVAL;
+		}
+	}
+	for (index = 0; index < mbox->recv_count; index++) {
+		if (mbox->pin_recv_table[index].chan_id >= ipi_chan_count) {
+			pr_err("%s invalid recv pin chan_id %u (count %u)\n",
+				ipidev->name,
+				mbox->pin_recv_table[index].chan_id,
+				ipi_chan_count);
+			return -EINVAL;
+		}
+	}
 
 	ipi_chan_table = kcalloc(ipi_chan_count,
 		sizeof(struct mtk_ipi_chan_table), GFP_KERNEL);
@@ -226,7 +262,7 @@ int mtk_ipi_device_reset(struct mtk_ipi_device *ipidev)
 	unsigned long flags = 0;
 	struct mtk_ipi_chan_table *chan_table;
 
-	if (!ipidev->table)
+	if (!ipidev || !ipidev->table || !ipidev->mrpdev)
 		return -ENXIO;
 
 	ipidev->ipi_inited = 0;
@@ -259,7 +295,7 @@ int mtk_ipi_register(struct mtk_ipi_device *ipidev, int ipi_id,
 {
 	struct mtk_mbox_pin_recv *pin_recv;
 
-	if (!ipidev->ipi_inited)
+	if (!ipidev || !ipidev->ipi_inited || !ipi_chan_valid(ipidev, ipi_id))
 		return IPI_DEV_ILLEGAL;
 
 	if (!msg)
@@ -290,7 +326,7 @@ int mtk_ipi_unregister(struct mtk_ipi_device *ipidev, int ipi_id)
 	unsigned long flags = 0;
 	struct mtk_mbox_pin_recv *pin_recv;
 
-	if (!ipidev->ipi_inited)
+	if (!ipidev || !ipidev->ipi_inited || !ipi_chan_valid(ipidev, ipi_id))
 		return IPI_DEV_ILLEGAL;
 
 	pin_recv = ipidev->table[ipi_id].pin_recv;
@@ -325,14 +361,17 @@ int mtk_ipi_send(struct mtk_ipi_device *ipidev, int ipi_id,
 	u64 timeover;
 	int ret = 1;
 
-	if (!ipidev->ipi_inited)
+	if (!ipidev || !ipidev->ipi_inited || !ipi_chan_valid(ipidev, ipi_id))
 		return IPI_DEV_ILLEGAL;
 
+	if (!data)
+		return IPI_NO_MSGBUF;
+
 	pin = ipidev->table[ipi_id].pin_send;
-	if (!pin)
+	if (!pin || !ipidev->table[ipi_id].ept)
 		return IPI_UNAVAILABLE;
 
-	if (len > pin->msg_size)
+	if (len < 0 || len > pin->msg_size)
 		return IPI_NO_MEMORY;
 	else if (!len)
 		len = pin->msg_size;
@@ -346,18 +385,18 @@ int mtk_ipi_send(struct mtk_ipi_device *ipidev, int ipi_id,
 
 	if (opt == IPI_SEND_POLLING) {
 		if (mutex_is_locked(&pin->mutex_send)) {
-			pr_err("Error: IPI '%s' has been used in WAIT mode\n",
+			pr_err_ratelimited("Error: IPI '%s' has been used in WAIT mode\n",
 				ipidev->table[ipi_id].rpchan->info.name);
-			BUG_ON(1);
+			return IPI_PIN_BUSY;
 		}
 		spin_lock_irqsave(&pin->pin_lock, flags);
 	} else {
 		/* WAIT Mode: NOT be allowed in atomic/interrupt/IRQ disabled */
 		if (preempt_count() || in_interrupt() || irqs_disabled()) {
-			pr_err("IPI Panic: %s pin# %d, atomic=%d, interrupt=%ld, irq disabled=%d\n",
+			pr_err_ratelimited("IPI Error: %s pin# %d, atomic=%d, interrupt=%ld, irq disabled=%d\n",
 				ipidev->name, ipi_id, preempt_count(),
 				in_interrupt(), irqs_disabled());
-			BUG_ON(1);
+			return IPI_DEV_ILLEGAL;
 		}
 		mutex_lock(&pin->mutex_send);
 	}
@@ -409,7 +448,7 @@ int mtk_ipi_recv(struct mtk_ipi_device *ipidev, int ipi_id)
 	struct mtk_mbox_pin_recv *pin;
 	int ret = 0;
 
-	if (!ipidev->ipi_inited)
+	if (!ipidev || !ipidev->ipi_inited || !ipi_chan_valid(ipidev, ipi_id))
 		return IPI_DEV_ILLEGAL;
 
 	pin = ipidev->table[ipi_id].pin_recv;
@@ -428,9 +467,12 @@ int mtk_ipi_recv(struct mtk_ipi_device *ipidev, int ipi_id)
 	ipi_monitor(ipidev, ipi_id, RECV_MSG);
 	ipidev->ipi_last_done = ipi_id;
 
-	if (pin->mbox_pin_cb && pin->cb_ctx_opt == MBOX_CB_IN_PROCESS)
+	if (pin->mbox_pin_cb && pin->cb_ctx_opt == MBOX_CB_IN_PROCESS) {
+		if (!pin->pin_buf)
+			return IPI_NO_MSGBUF;
 		pin->mbox_pin_cb(ipi_id, pin->prdata, pin->pin_buf,
 			pin->msg_size);
+	}
 
 	return IPI_ACTION_DONE;
 }
@@ -445,15 +487,18 @@ int mtk_ipi_send_compl(struct mtk_ipi_device *ipidev, int ipi_id,
 	u64 timeover;
 	int ret;
 
-	if (!ipidev->ipi_inited)
+	if (!ipidev || !ipidev->ipi_inited || !ipi_chan_valid(ipidev, ipi_id))
 		return IPI_DEV_ILLEGAL;
+
+	if (!data)
+		return IPI_NO_MSGBUF;
 
 	pin_s = ipidev->table[ipi_id].pin_send;
 	pin_r = ipidev->table[ipi_id].pin_recv;
-	if (!pin_s || !pin_r)
+	if (!pin_s || !pin_r || !ipidev->table[ipi_id].ept)
 		return IPI_UNAVAILABLE;
 
-	if (len > pin_s->msg_size)
+	if (len < 0 || len > pin_s->msg_size)
 		return IPI_NO_MEMORY;
 	else if (!len)
 		len = pin_s->msg_size;
@@ -466,18 +511,18 @@ int mtk_ipi_send_compl(struct mtk_ipi_device *ipidev, int ipi_id,
 
 	if (opt == IPI_SEND_POLLING) {
 		if (mutex_is_locked(&pin_s->mutex_send)) {
-			pr_err("Error: IPI '%s' has been used in WAIT mode\n",
+			pr_err_ratelimited("Error: IPI '%s' has been used in WAIT mode\n",
 				ipidev->table[ipi_id].rpchan->info.name);
-			BUG_ON(1);
+			return IPI_PIN_BUSY;
 		}
 		spin_lock_irqsave(&pin_s->pin_lock, flags);
 	} else {
 		/* WAIT Mode: NOT be allowed in atomic/interrupt/IRQ disabled */
 		if (preempt_count() || in_interrupt() || irqs_disabled()) {
-			pr_err("IPI Panic: %s pin# %d, atomic=%d, interrupt=%ld, irq disabled=%d\n",
+			pr_err_ratelimited("IPI Error: %s pin# %d, atomic=%d, interrupt=%ld, irq disabled=%d\n",
 				ipidev->name, ipi_id, preempt_count(),
 				in_interrupt(), irqs_disabled());
-			BUG_ON(1);
+			return IPI_DEV_ILLEGAL;
 		}
 		mutex_lock(&pin_s->mutex_send);
 	}
@@ -518,10 +563,12 @@ int mtk_ipi_send_compl(struct mtk_ipi_device *ipidev, int ipi_id,
 	ipi_monitor(ipidev, ipi_id, SEND_MSG);
 
 	if (opt == IPI_SEND_POLLING) {
+		void *pin_buf = READ_ONCE(pin_r->pin_buf);
+
 		do {
 			ipidev->table[ipi_id].polling_count++;
-			if (mtk_mbox_polling(ipidev->mbdev, pin_r->mbox,
-				pin_r->pin_buf, pin_r) == MBOX_DONE) {
+			if (pin_buf && mtk_mbox_polling(ipidev->mbdev, pin_r->mbox,
+				pin_buf, pin_r) == MBOX_DONE) {
 				ret = 1;
 				break;
 			}
@@ -577,15 +624,18 @@ int mtk_ipi_recv_reply(struct mtk_ipi_device *ipidev, int ipi_id,
 	unsigned long flags = 0;
 	int ret;
 
-	if (!ipidev->ipi_inited)
+	if (!ipidev || !ipidev->ipi_inited || !ipi_chan_valid(ipidev, ipi_id))
 		return IPI_DEV_ILLEGAL;
+
+	if (!reply_data)
+		return IPI_NO_MSGBUF;
 
 	pin_r = ipidev->table[ipi_id].pin_recv;
 	pin_s = ipidev->table[ipi_id].pin_send;
-	if (!pin_r || !pin_s)
+	if (!pin_r || !pin_s || !ipidev->table[ipi_id].ept)
 		return IPI_UNAVAILABLE;
 
-	if (len > pin_s->msg_size)
+	if (len < 0 || len > pin_s->msg_size)
 		return IPI_NO_MEMORY;
 	else if (len == 0)
 		len = pin_s->msg_size;
@@ -601,9 +651,12 @@ int mtk_ipi_recv_reply(struct mtk_ipi_device *ipidev, int ipi_id,
 
 	ipi_monitor(ipidev, ipi_id, RECV_MSG);
 
-	if (pin_r->mbox_pin_cb && pin_r->cb_ctx_opt == MBOX_CB_IN_PROCESS)
+	if (pin_r->mbox_pin_cb && pin_r->cb_ctx_opt == MBOX_CB_IN_PROCESS) {
+		if (!pin_r->pin_buf)
+			return IPI_NO_MSGBUF;
 		pin_r->mbox_pin_cb(ipi_id, pin_r->prdata, pin_r->pin_buf,
 			pin_r->msg_size);
+	}
 
 	/* send the response*/
 	if (ipidev->pre_cb && ipidev->pre_cb(ipidev->prdata)) {
@@ -651,13 +704,19 @@ EXPORT_SYMBOL(mtk_ipi_tracking);
 static void ipi_isr_cb(struct mtk_mbox_pin_recv *pin, void *priv)
 {
 	struct mtk_ipi_device *ipidev = priv;
-	int ipi_id = pin->chan_id;
-	atomic_t holder = ipidev->table[ipi_id].holder;
+	int ipi_id;
+
+	if (!pin || !ipidev || !ipidev->table || !ipidev->mrpdev)
+		return;
+
+	ipi_id = pin->chan_id;
+	if (ipi_id < 0 || (unsigned int)ipi_id >= ipidev->mrpdev->rpdev.src)
+		return;
 
 	if (pin->recv_opt == MBOX_RECV_MESSAGE) {
 		ipi_monitor(ipidev, ipi_id, ISR_RECV_MSGV);
 		complete(&pin->notify);
-	} else if (atomic_read(&holder)) {
+	} else if (atomic_read(&ipidev->table[ipi_id].holder)) {
 		ipi_monitor(ipidev, ipi_id, ISR_RECV_ACK);
 		complete(&pin->notify);
 	}
