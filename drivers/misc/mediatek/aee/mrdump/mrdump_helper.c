@@ -153,7 +153,15 @@ static unsigned int mrdump_checking_names(unsigned int off,
 	data = mrdump_kn + off;
 	len = *data;
 	data++;
-	off += len + 1;
+	off++;
+
+	if ((len & 0x80) != 0) {
+		len = (len & 0x7F) | (*data << 7);
+		data++;
+		off++;
+	}
+
+	off += len;
 
 	while (len) {
 		tptr = mrdump_ktt + *(mrdump_kti + *data);
