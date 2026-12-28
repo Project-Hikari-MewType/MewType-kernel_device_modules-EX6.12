@@ -95,9 +95,16 @@ unsigned int __init *tools_km_addr(void)
 {
 	const u8 *name = tools_kn;
 	unsigned int loop = *tools_kns;
+	int len;
 
-	while (loop--)
-		name = name + (*name) + 1;
+	while (loop--) {
+		len = *name;
+
+		if ((len & 0x80) != 0)
+			len = ((len & 0x7F) | (name[1] << 7)) + 1;
+
+		name = name + len + 1;
+	}
 
 	return (unsigned int *)round_up((unsigned long)name, 8);
 }
@@ -145,7 +152,15 @@ unsigned int __init tools_checking_names(unsigned int off,
 	data = tools_kn + off;
 	len = *data;
 	data++;
-	off += len + 1;
+	off++;
+
+	if ((len & 0x80) != 0) {
+		len = (len & 0x7F) | (*data << 7);
+		data++;
+		off++;
+	}
+
+	off += len;
 
 	while (len) {
 		tptr = tools_ktt + *(tools_kti + *data);
