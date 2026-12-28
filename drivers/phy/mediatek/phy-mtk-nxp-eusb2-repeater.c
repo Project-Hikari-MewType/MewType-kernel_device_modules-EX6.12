@@ -457,9 +457,9 @@ static int eusb2_repeater_probe(struct i2c_client *client)
 		return ret;
 	}
 
-	if (eusb2_repeater_getcid(rptr) == false) {
+	if (!eusb2_repeater_getcid(rptr)) {
 		dev_dbg(dev, "NXP Repeater get cid wrong, probe fail.\n");
-		return -ENODEV;
+		return 0;
 	}
 
 	eusb2_rptr_prop_parse(rptr);
