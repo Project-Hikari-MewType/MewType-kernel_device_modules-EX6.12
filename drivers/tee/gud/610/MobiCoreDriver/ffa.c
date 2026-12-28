@@ -25,11 +25,7 @@
 #include "public/mc_user.h"
 
 #ifdef MC_FFA_FASTCALL
-#ifdef MTK_ADAPTED
-#include "ffa_v11/arm_ffa.h"
-#else
 #include <linux/arm_ffa.h>
-#endif
 #include "public/trustonic_ffa_api.h"
 
 #define KINIBI_FFA_TAG_SHARED		0

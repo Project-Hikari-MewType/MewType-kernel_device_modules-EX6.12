@@ -19,8 +19,8 @@
 #include <linux/uaccess.h>
 #include <linux/time.h>
 #include <linux/proc_fs.h>
+#include <linux/arm_ffa.h>
 
-#include "ffa_v11/arm_ffa.h"
 #include "public/mtee_regions.h"
 #include "private/tmem_error.h"
 #include "private/tmem_utils.h"
@@ -184,13 +184,18 @@ int tmem_ffa_page_alloc(enum MTEE_MCHUNKS_ID mchunk_id,
 						struct sg_table *sg_tbl, u64 *handle)
 {
 	struct ffa_mem_ops_args ffa_args;
-	struct ffa_mem_region_attributes mem_region_attrs[ATTRS_NUM];
+	struct ffa_mem_region_attributes *mem_region_attrs;
 	int ret;
 
 	if (tmem_ffa_dev == NULL) {
 		pr_info("%s: tmem_ffa_probe() failed\n", __func__);
 		return TMEM_KPOOL_FFA_INIT_FAILED;
 	}
+
+	mem_region_attrs = kcalloc(ATTRS_NUM, sizeof(*mem_region_attrs),
+				   GFP_KERNEL);
+	if (!mem_region_attrs)
+		return -ENOMEM;
 
 	mutex_lock(&tmem_block_mutex);
 
@@ -212,6 +217,7 @@ int tmem_ffa_page_alloc(enum MTEE_MCHUNKS_ID mchunk_id,
 	if (ret) {
 		pr_info("page-based, failed to FF-A send the memory, ret=%d\n", ret);
 		mutex_unlock(&tmem_block_mutex);
+		kfree(mem_region_attrs);
 		return TMEM_KPOOL_FFA_PAGE_FAILED;
 	}
 	tmem_do_gettimeofday(&ffa_end_time);
@@ -220,6 +226,7 @@ int tmem_ffa_page_alloc(enum MTEE_MCHUNKS_ID mchunk_id,
 	*handle = ffa_args.g_handle;
 
 	mutex_unlock(&tmem_block_mutex);
+	kfree(mem_region_attrs);
 
 	pr_info("%s PASS: handle=0x%llx\n", __func__, *handle);
 	return TMEM_OK;
@@ -271,7 +278,7 @@ int tmem_ffa_region_alloc(enum MTEE_MCHUNKS_ID mchunk_id,
 	struct tmem_block *entry;
 	unsigned long pool_idx = mchunk_id;
 	struct ffa_mem_ops_args ffa_args;
-	struct ffa_mem_region_attributes mem_region_attrs[ATTRS_NUM];
+	struct ffa_mem_region_attributes *mem_region_attrs;
 	struct sg_table *tmem_sgtbl;
 	struct scatterlist *tmem_sgl;
 	int ret;
@@ -280,6 +287,11 @@ int tmem_ffa_region_alloc(enum MTEE_MCHUNKS_ID mchunk_id,
 		pr_info("%s: tmem_ffa_probe() failed\n", __func__);
 		return TMEM_KPOOL_FFA_INIT_FAILED;
 	}
+
+	mem_region_attrs = kcalloc(ATTRS_NUM, sizeof(*mem_region_attrs),
+				   GFP_KERNEL);
+	if (!mem_region_attrs)
+		return -ENOMEM;
 
 	mutex_lock(&tmem_block_mutex);
 
@@ -336,6 +348,7 @@ int tmem_ffa_region_alloc(enum MTEE_MCHUNKS_ID mchunk_id,
 
 	list_add(&entry->head, &tmem_block_list);
 	mutex_unlock(&tmem_block_mutex);
+	kfree(mem_region_attrs);
 
 	pr_info("%s PASS: handle=0x%llx, paddr=0x%llx, size=0x%lx, alignment=0x%lx\n",
 			__func__, *handle, paddr, size, alignment);
@@ -353,6 +366,7 @@ out4:
 			__func__, size, alignment,
 			gen_pool_avail(tmem_carveout_heap[pool_idx]->pool), pool_idx);
 	mutex_unlock(&tmem_block_mutex);
+	kfree(mem_region_attrs);
 
 	return -ENOMEM;
 }
