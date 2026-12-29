@@ -345,6 +345,7 @@ struct mtk_dpc {
 	struct device *dev;
 	struct device *pd_dev;			/* mminfra mtcmos */
 	struct device *root_dev;		/* disp_vcore mtcmos */
+	atomic_t pd_pm_ref;			/* runtime PM gets owned by DPC */
 	struct notifier_block smi_nb;
 	struct notifier_block pm_nb;
 	struct notifier_block vcp_nb;

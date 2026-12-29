@@ -344,12 +344,19 @@ static inline int dpc_pm_ctrl(bool en)
 			return -2;
 		}
 
+		atomic_inc(&g_priv->pd_pm_ref);
+
 		/* disable devapc power check false alarm, */
 		/* DPC address is bound by power of disp1 on 6989 */
 		if (g_priv->mminfra_hangfree)
 			writel(readl(g_priv->mminfra_hangfree) & ~0x1, g_priv->mminfra_hangfree);
-	} else
+	} else {
+		if (atomic_dec_if_positive(&g_priv->pd_pm_ref) < 0) {
+			DPCERR("skip unmatched runtime PM put");
+			return -EINVAL;
+		}
 		pm_runtime_put_sync(g_priv->pd_dev);
+	}
 
 	return ret;
 }
@@ -1897,9 +1904,9 @@ static int dpc_pm_notifier(struct notifier_block *notifier, unsigned long pm_eve
 		if (g_priv->pd_dev) {
 			u32 force_release = 0;
 
-			while (atomic_read(&g_priv->pd_dev->power.usage_count) > 0) {
+			while (atomic_read(&g_priv->pd_pm_ref) > 0) {
 				force_release++;
-				pm_runtime_put_sync(g_priv->pd_dev);
+				dpc_pm_ctrl(false);
 			}
 
 			if (unlikely(force_release))
@@ -2264,6 +2271,7 @@ static int mtk_dpc_probe(struct platform_device *pdev)
 	priv->dev = dev;
 	g_priv = priv;
 	platform_set_drvdata(pdev, priv);
+	atomic_set(&priv->pd_pm_ref, 0);
 
 	mutex_init(&priv->dvfs_bw.lock);
 	spin_lock_init(&priv->mtcmos_cfg_lock);
