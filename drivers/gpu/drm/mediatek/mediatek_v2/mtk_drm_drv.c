@@ -7627,9 +7627,29 @@ int mtk_drm_esd_recovery_check_ioctl(struct drm_device *dev, void *data,
 	return 0;
 }
 
+static void mtk_drm_pm_put_dpc(struct mtk_drm_private *priv, bool sync)
+{
+	if (!priv->dpc_dev)
+		return;
+
+	if (atomic_dec_if_positive(&priv->kernel_pm.dpc_pm_ref) < 0) {
+		DDPMSG("skip unmatched dpc runtime PM put\n");
+		return;
+	}
+
+	if (sync)
+		pm_runtime_put_sync(priv->dpc_dev);
+	else
+		pm_runtime_put(priv->dpc_dev);
+}
+
 int mtk_drm_pm_ctrl(struct mtk_drm_private *priv, enum disp_pm_action action)
 {
 	int ret = 0;
+	bool got_dsi_phy0 = false, got_dsi_phy1 = false;
+	bool got_dsi_phy2 = false, got_dpc = false;
+	bool got_mmsys = false, got_side_mmsys = false;
+	bool got_ovlsys = false, got_side_ovlsys = false;
 
 	if (!priv)
 		return -1;
@@ -7687,16 +7707,18 @@ int mtk_drm_pm_ctrl(struct mtk_drm_private *priv, enum disp_pm_action action)
 			ret = pm_runtime_resume_and_get(priv->dsi_phy0_dev);
 			if (unlikely(ret)) {
 				DDPMSG("request dsi phy0 power failed\n");
-				return ret;
+				goto err_pm_get;
 			}
+			got_dsi_phy0 = true;
 		}
 
 		if (priv->dsi_phy1_dev) {
 			ret = pm_runtime_resume_and_get(priv->dsi_phy1_dev);
 			if (unlikely(ret)) {
 				DDPMSG("request dsi phy1 power failed\n");
-				return ret;
+				goto err_pm_get;
 			}
+			got_dsi_phy1 = true;
 		}
 
 #if IS_ENABLED(CONFIG_DRM_MEDIATEK_AUTO)
@@ -7704,8 +7726,9 @@ int mtk_drm_pm_ctrl(struct mtk_drm_private *priv, enum disp_pm_action action)
 			ret = pm_runtime_resume_and_get(priv->dsi_phy2_dev);
 			if (unlikely(ret)) {
 				DDPMSG("request dsi phy1 power failed\n");
-				return ret;
+				goto err_pm_get;
 			}
+			got_dsi_phy2 = true;
 		}
 #endif
 		/* mminfra power request */
@@ -7717,19 +7740,38 @@ int mtk_drm_pm_ctrl(struct mtk_drm_private *priv, enum disp_pm_action action)
 				ret = pm_runtime_resume_and_get(priv->dpc_dev);
 				if (unlikely(ret)) {
 					DDPMSG("request mminfra power failed\n");
-					return ret;
+					goto err_pm_get;
 				}
+				got_dpc = true;
+				atomic_inc(&priv->kernel_pm.dpc_pm_ref);
 			}
 		}
 
-		pm_runtime_get_sync(priv->mmsys_dev);
+		if (priv->mmsys_dev) {
+			ret = pm_runtime_resume_and_get(priv->mmsys_dev);
+			if (unlikely(ret))
+				goto err_pm_get;
+			got_mmsys = true;
+		}
 
-		if (priv->side_mmsys_dev)
-			pm_runtime_get_sync(priv->side_mmsys_dev);
-		if (priv->ovlsys_dev)
-			pm_runtime_get_sync(priv->ovlsys_dev);
-		if (priv->side_ovlsys_dev)
-			pm_runtime_get_sync(priv->side_ovlsys_dev);
+		if (priv->side_mmsys_dev) {
+			ret = pm_runtime_resume_and_get(priv->side_mmsys_dev);
+			if (unlikely(ret))
+				goto err_pm_get;
+			got_side_mmsys = true;
+		}
+		if (priv->ovlsys_dev) {
+			ret = pm_runtime_resume_and_get(priv->ovlsys_dev);
+			if (unlikely(ret))
+				goto err_pm_get;
+			got_ovlsys = true;
+		}
+		if (priv->side_ovlsys_dev) {
+			ret = pm_runtime_resume_and_get(priv->side_ovlsys_dev);
+			if (unlikely(ret))
+				goto err_pm_get;
+			got_side_ovlsys = true;
+		}
 		break;
 	case DISP_PM_PUT:
 		if (priv->side_ovlsys_dev)
@@ -7741,8 +7783,7 @@ int mtk_drm_pm_ctrl(struct mtk_drm_private *priv, enum disp_pm_action action)
 
 		pm_runtime_put_sync(priv->mmsys_dev);
 
-		if (priv->dpc_dev)
-			pm_runtime_put_sync(priv->dpc_dev);
+		mtk_drm_pm_put_dpc(priv, false);
 
 		if (priv->dsi_phy0_dev)
 			pm_runtime_put_sync(priv->dsi_phy0_dev);
@@ -7765,8 +7806,7 @@ int mtk_drm_pm_ctrl(struct mtk_drm_private *priv, enum disp_pm_action action)
 
 		pm_runtime_put_sync(priv->mmsys_dev);
 
-		if (priv->dpc_dev)
-			pm_runtime_put_sync(priv->dpc_dev);
+		mtk_drm_pm_put_dpc(priv, true);
 
 		if (priv->dsi_phy0_dev)
 			pm_runtime_put_sync(priv->dsi_phy0_dev);
@@ -7832,6 +7872,27 @@ int mtk_drm_pm_ctrl(struct mtk_drm_private *priv, enum disp_pm_action action)
 		}
 		break;
 	}
+	return ret;
+
+err_pm_get:
+	if (got_side_ovlsys)
+		pm_runtime_put_sync(priv->side_ovlsys_dev);
+	if (got_ovlsys)
+		pm_runtime_put_sync(priv->ovlsys_dev);
+	if (got_side_mmsys)
+		pm_runtime_put_sync(priv->side_mmsys_dev);
+	if (got_mmsys)
+		pm_runtime_put_sync(priv->mmsys_dev);
+	if (got_dpc) {
+		pm_runtime_put_sync(priv->dpc_dev);
+		atomic_dec(&priv->kernel_pm.dpc_pm_ref);
+	}
+	if (got_dsi_phy2)
+		pm_runtime_put_sync(priv->dsi_phy2_dev);
+	if (got_dsi_phy1)
+		pm_runtime_put_sync(priv->dsi_phy1_dev);
+	if (got_dsi_phy0)
+		pm_runtime_put_sync(priv->dsi_phy0_dev);
 	return ret;
 
 err_side_ovlsys:
@@ -12545,6 +12606,7 @@ SKIP_OVLSYS_CONFIG:
 	}
 
 	atomic_set(&private->kernel_pm.wakelock_cnt, -1);
+	atomic_set(&private->kernel_pm.dpc_pm_ref, 0);
 	atomic_set(&private->kernel_pm.status, KERNEL_PM_RESUME);
 	init_waitqueue_head(&private->kernel_pm.wq);
 	/* The priority must be higher than VCP to have the opportunity to interrupt its suspend flow */
@@ -12845,7 +12907,12 @@ static void mtk_drm_shutdown(struct platform_device *pdev)
 		DDPMSG("%s skipped, power keep ret(%d)\n", __func__, ret);
 		return;
 	}
-	mtk_drm_pm_ctrl(private, DISP_PM_GET);
+	ret = mtk_drm_pm_ctrl(private, DISP_PM_GET);
+	if (ret < 0) {
+		DDPMSG("%s skipped, runtime PM get ret(%d)\n", __func__, ret);
+		mtk_vidle_force_power_ctrl_by_cpu(false);
+		return;
+	}
 	drm_atomic_helper_shutdown(drm);
 	mtk_drm_pm_ctrl(private, DISP_PM_PUT);
 	mtk_vidle_force_power_ctrl_by_cpu(false);

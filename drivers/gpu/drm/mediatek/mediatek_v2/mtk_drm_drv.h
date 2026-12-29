@@ -184,6 +184,7 @@ struct mtk_drm_kernel_pm {
 	struct mutex lock;		/* To block any request after kernel suspend */
 	atomic_t status;
 	atomic_t wakelock_cnt;
+	atomic_t dpc_pm_ref;
 	wait_queue_head_t wq;
 	bool skip_mminfra_ctrl;
 };
