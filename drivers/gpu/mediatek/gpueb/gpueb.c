@@ -136,6 +136,9 @@ EXPORT_SYMBOL(gpueb_get_gpr_base);
 
 void __iomem *gpueb_get_gpr_addr(enum gpueb_sram_gpr_id gpr_id)
 {
+	if (!g_gpueb_gpr_base)
+		return NULL;
+
 	return g_gpueb_gpr_base + gpr_id * SRAM_GPR_SIZE_4B;
 }
 EXPORT_SYMBOL(gpueb_get_gpr_addr);
@@ -148,12 +151,18 @@ EXPORT_SYMBOL(gpueb_get_cfgreg_base);
 
 int get_mfg0_pwr_con(void)
 {
+	if (!g_mfg0_pwr_con)
+		return 0;
+
 	return readl(g_mfg0_pwr_con);
 }
 EXPORT_SYMBOL(get_mfg0_pwr_con);
 
 int mfg0_pwr_sta(void)
 {
+	if (!g_mfg0_pwr_con)
+		return MFG0_PWR_OFF;
+
 	return ((readl(g_mfg0_pwr_con) & MFG0_PWR_ACK_BITS) == MFG0_PWR_ACK_BITS)?
 		MFG0_PWR_ON : MFG0_PWR_OFF;
 }
@@ -161,6 +170,9 @@ EXPORT_SYMBOL(mfg0_pwr_sta);
 
 int is_gpueb_wfi(void)
 {
+	if (!g_gpueb_cfgreg_base)
+		return 0;
+
 	return ((readl(GPUEB_CFGREG_MDSP_CFG) & GPUEB_ON_WFI_BITS) == GPUEB_ON_WFI_BITS)? 1: 0;
 }
 EXPORT_SYMBOL(is_gpueb_wfi);
@@ -193,11 +205,13 @@ static int __gpueb_pdrv_probe(struct platform_device *pdev)
 	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, "gpueb_gpr_base");
 	if (unlikely(!res)) {
 		gpueb_log_i(GPUEB_TAG, "fail to get resource GPUEB_GPR_BASE");
+		ret = -ENODEV;
 		goto err;
 	}
 	g_gpueb_gpr_base = devm_ioremap(&pdev->dev, res->start, resource_size(res));
 	if (unlikely(!g_gpueb_gpr_base)) {
 		gpueb_log_i(GPUEB_TAG, "fail to ioremap gpr base: 0x%llx", (u64) res->start);
+		ret = -ENOMEM;
 		goto err;
 	}
 
@@ -205,11 +219,13 @@ static int __gpueb_pdrv_probe(struct platform_device *pdev)
 	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, "gpueb_cfgreg_base");
 	if (unlikely(!res)) {
 		gpueb_log_i(GPUEB_TAG, "fail to get resource GPUEB_CFGREG_BASE");
+		ret = -ENODEV;
 		goto err;
 	}
 	g_gpueb_cfgreg_base = devm_ioremap(&pdev->dev, res->start, resource_size(res));
 	if (unlikely(!g_gpueb_cfgreg_base)) {
 		gpueb_log_i(GPUEB_TAG, "fail to ioremap cfgreg base: 0x%llx", (u64) res->start);
+		ret = -ENOMEM;
 		goto err;
 	}
 
@@ -217,22 +233,26 @@ static int __gpueb_pdrv_probe(struct platform_device *pdev)
 	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, "mfg0_pwr_con");
 	if (unlikely(!res)) {
 		gpueb_log_i(GPUEB_TAG, "fail to get resource mfg0_pwr_con");
+		ret = -ENODEV;
 		goto err;
 	}
 	g_mfg0_pwr_con = devm_ioremap(&pdev->dev, res->start, resource_size(res));
 	if (unlikely(!g_mfg0_pwr_con)) {
 		gpueb_log_i(GPUEB_TAG, "fail to ioremap mfg0_pwr_con: 0x%llx", (u64) res->start);
+		ret = -ENOMEM;
 		goto err;
 	}
-
-	ret = gpueb_ipi_init(pdev);
-	if (ret != 0)
-		gpueb_log_i(GPUEB_TAG, "ipi init fail");
 
 	ret = gpueb_reserved_mem_init(pdev);
 	if (ret != 0) {
 		gpueb_log_i(GPUEB_TAG, "reserved mem init fail, ret=%d", ret);
 		goto err;
+	}
+
+	ret = gpueb_ipi_init(pdev);
+	if (ret != 0) {
+		gpueb_log_i(GPUEB_TAG, "ipi init fail, ret=%d", ret);
+		goto err_reserved;
 	}
 
 	of_property_read_u32(pdev->dev.of_node, "gpueb-logger-support",
@@ -241,37 +261,40 @@ static int __gpueb_pdrv_probe(struct platform_device *pdev)
 		if (gpueb_get_reserve_mem_virt(0) == 0 ||
 		    gpueb_get_reserve_mem_size(0) == 0) {
 			gpueb_log_i(GPUEB_TAG, "logger reserve memory unavailable");
-			goto err;
+			ret = -ENODEV;
+			goto err_ipi;
 		}
 		gpueb_logger_workqueue = create_singlethread_workqueue("GPUEB_LOG_WQ");
 		if (!gpueb_logger_workqueue) {
 			gpueb_log_i(GPUEB_TAG, "logger workqueue create fail");
-			goto err;
+			ret = -ENOMEM;
+			goto err_ipi;
 		}
 		if (gpueb_logger_init(pdev,
 				gpueb_get_reserve_mem_virt(0),
 				gpueb_get_reserve_mem_size(0)) == -1) {
 			gpueb_log_i(GPUEB_TAG, "logger init fail");
-			goto err;
+			ret = -EINVAL;
+			goto err_ipi;
 		}
 
 		ret = gpueb_create_files();
 		if (unlikely(ret != 0)) {
 			gpueb_log_i(GPUEB_TAG, "create files fail");
-			goto err;
+			goto err_ipi;
 		}
 	} else {
 		gpueb_log_i(GPUEB_TAG, "gpueb no logger support.");
 	}
 
-	/* init gpufreq debug */
-	gpueb_debug_init(pdev);
-
 	ret = gpueb_timesync_init();
 	if (ret) {
 		gpueb_log_e(GPUEB_TAG, "GPUEB timesync init fail, ret=%d", ret);
-		goto err;
+		goto err_ipi;
 	}
+
+	/* init gpufreq debug */
+	gpueb_debug_init(pdev);
 
 #if !IPI_TEST
 	gpueb_hw_voter_dbg_init();
@@ -283,8 +306,19 @@ static int __gpueb_pdrv_probe(struct platform_device *pdev)
 
 	return 0;
 
+err_ipi:
+	if (gpueb_logger_workqueue) {
+		destroy_workqueue(gpueb_logger_workqueue);
+		gpueb_logger_workqueue = NULL;
+	}
+	gpueb_ipi_deinit();
+err_reserved:
+	gpueb_reserved_mem_deinit();
 err:
-	return -1;
+	g_gpueb_gpr_base = NULL;
+	g_gpueb_cfgreg_base = NULL;
+	g_mfg0_pwr_con = NULL;
+	return ret;
 }
 
 /*
