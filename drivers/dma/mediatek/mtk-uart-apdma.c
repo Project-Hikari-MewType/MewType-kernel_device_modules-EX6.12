@@ -692,6 +692,7 @@ static void mtk_uart_apdma_start_tx(struct mtk_chan *c)
 				to_mtk_uart_apdma_dev(c->vc.chan.device);
 	struct mtk_uart_apdma_desc *d = c->desc;
 	unsigned int wpt, vff_sz, left_data, rst_status;
+	unsigned int off, wrap;
 	unsigned int idx = 0;
 	int poll_cnt = MAX_POLLING_CNT;
 
@@ -795,9 +796,13 @@ static void mtk_uart_apdma_start_tx(struct mtk_chan *c)
 	}
 #endif
 
-	wpt += c->desc->avail_len;
-	if ((wpt & VFF_RING_SIZE) == vff_sz)
-		wpt = (wpt & VFF_RING_WRAP) ^ VFF_RING_WRAP;
+	off = (wpt & VFF_RING_SIZE) + c->desc->avail_len;
+	wrap = wpt & VFF_RING_WRAP;
+	if (off >= vff_sz) {
+		off -= vff_sz;
+		wrap ^= VFF_RING_WRAP;
+	}
+	wpt = wrap | off;
 
 	/* Flush before update vff_wpt */
 	mb();
@@ -1238,14 +1243,38 @@ static struct dma_async_tx_descriptor *mtk_uart_apdma_prep_slave_sg
 {
 	struct mtk_chan *c = to_mtk_uart_apdma_chan(chan);
 	struct mtk_uart_apdma_desc *d;
+	struct scatterlist *sgl_next;
 	unsigned int poll_cnt = 0;
 	unsigned int idx_vd = 0;
+	unsigned int avail_len;
+	unsigned int len0, len1, vff_sz;
+	dma_addr_t addr, addr0, addr1;
 	unsigned long flags;
 
-	if (!is_slave_direction(dir) || sglen != 1) {
-		pr_info("%s is_slave_direction: %d, sglen: %d\n",
-			__func__, is_slave_direction(dir), sglen);
-		return NULL;
+	if (!is_slave_direction(dir))
+		goto err_invalid;
+
+	if (sglen == 1) {
+		avail_len = sg_dma_len(sgl);
+		addr = sg_dma_address(sgl);
+	} else if (dir == DMA_MEM_TO_DEV && sglen == 2) {
+		vff_sz = c->cfg.dst_port_window_size;
+		sgl_next = sg_next(sgl);
+		if (!sgl_next || !vff_sz)
+			goto err_invalid;
+
+		len0 = sg_dma_len(sgl);
+		len1 = sg_dma_len(sgl_next);
+		addr0 = sg_dma_address(sgl);
+		addr1 = sg_dma_address(sgl_next);
+		if (!len0 || !len1 || len0 > vff_sz || len1 > vff_sz - len0 ||
+		    addr0 + len0 != addr1 + vff_sz)
+			goto err_invalid;
+
+		avail_len = len0 + len1;
+		addr = addr0;
+	} else {
+		goto err_invalid;
 	}
 
 	/* Now allocate and setup the descriptor */
@@ -1272,13 +1301,18 @@ static struct dma_async_tx_descriptor *mtk_uart_apdma_prep_slave_sg
 		d->is_global_vd = false;
 	}
 
-	d->avail_len = sg_dma_len(sgl);
-	d->addr = sg_dma_address(sgl);
+	d->avail_len = avail_len;
+	d->addr = addr;
 	c->dir = dir;
 	spin_lock_irqsave(&c->dma_lock, flags);
 	c->chan_desc_count++;
 	spin_unlock_irqrestore(&c->dma_lock, flags);
 	return vchan_tx_prep(&c->vc, &d->vd, tx_flags);
+
+err_invalid:
+	pr_info("%s is_slave_direction: %d, sglen: %d\n",
+		__func__, is_slave_direction(dir), sglen);
+	return NULL;
 }
 
 static void mtk_uart_apdma_issue_pending(struct dma_chan *chan)
