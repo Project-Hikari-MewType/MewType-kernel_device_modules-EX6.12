@@ -151,11 +151,34 @@ void ipi_monitor_dump(struct mtk_ipi_device *ipidev)
 }
 EXPORT_SYMBOL(ipi_monitor_dump);
 
+static void mtk_ipi_release_rpmsg(struct mtk_rpmsg_device *mtk_rpdev,
+		struct mtk_ipi_chan_table *table, unsigned int chan_count)
+{
+	struct rpmsg_channel_info chinfo = {};
+	unsigned int index;
+
+	if (table) {
+		for (index = 0; index < chan_count; index++) {
+			if (table[index].ept)
+				rpmsg_destroy_ept(table[index].ept);
+			kfree(table[index].rpchan);
+		}
+	}
+
+	if (!mtk_rpdev)
+		return;
+
+	chinfo.src = mtk_rpdev->rpdev.src;
+	chinfo.dst = mtk_rpdev->rpdev.dst;
+	strscpy(chinfo.name, mtk_rpdev->rpdev.id.name, RPMSG_NAME_SIZE);
+	rpmsg_unregister_device(mtk_rpdev->rpdev.dev.parent, &chinfo);
+}
+
 int mtk_ipi_device_register(struct mtk_ipi_device *ipidev,
 		struct platform_device *pdev, struct mtk_mbox_device *mbox,
 		unsigned int ipi_chan_count)
 {
-	int index;
+	int index, ret;
 	char chan_name[RPMSG_NAME_SIZE];
 	struct mtk_ipi_chan_table *ipi_chan_table;
 	struct mtk_rpmsg_device *mtk_rpdev;
@@ -163,6 +186,9 @@ int mtk_ipi_device_register(struct mtk_ipi_device *ipidev,
 
 	if (!ipidev || !pdev || !mbox || !ipi_chan_count)
 		return -EINVAL;
+
+	if (ipidev->ipi_inited)
+		return IPI_DUPLEX;
 
 	if (!ipidev->name)
 		return -ENXIO;
@@ -210,15 +236,17 @@ int mtk_ipi_device_register(struct mtk_ipi_device *ipidev,
 		if (!mtk_rpchan) {
 			pr_notice("%s create rpmsg channel %d fail.\n",
 				ipidev->name, index);
-			kfree(mtk_rpdev);
-			return IPI_RPMSG_ERR;
+			ret = IPI_RPMSG_ERR;
+			goto err_release;
 		}
 		ipi_chan_table[index].rpchan = mtk_rpchan;
 		ipi_chan_table[index].ept =
 			rpmsg_create_ept(&(mtk_rpdev->rpdev),
 					NULL, mtk_rpchan, mtk_rpchan->info);
-		if (!ipi_chan_table[index].ept)
-			return -EINVAL;
+		if (!ipi_chan_table[index].ept) {
+			ret = -EINVAL;
+			goto err_release;
+		}
 		ipi_chan_table[index].ipi_stage = UNUSED;
 		ipi_chan_table[index].ipi_seqno = 0;
 		atomic_set(&ipi_chan_table[index].holder, 0);
@@ -253,8 +281,40 @@ int mtk_ipi_device_register(struct mtk_ipi_device *ipidev,
 	pr_info("%s (with %d IPI) has registered.\n",
 		ipidev->name, ipi_chan_count);
 	return IPI_ACTION_DONE;
+
+err_release:
+	mtk_ipi_release_rpmsg(mtk_rpdev, ipi_chan_table, ipi_chan_count);
+	kfree(ipi_chan_table);
+	return ret;
 }
 EXPORT_SYMBOL(mtk_ipi_device_register);
+
+int mtk_ipi_device_unregister(struct mtk_ipi_device *ipidev)
+{
+	struct mtk_rpmsg_device *mtk_rpdev;
+	struct mtk_ipi_chan_table *table;
+	unsigned int chan_count;
+
+	if (!ipidev)
+		return -EINVAL;
+
+	if (!ipidev->mrpdev || !ipidev->table)
+		return IPI_DEV_ILLEGAL;
+
+	mtk_rpdev = ipidev->mrpdev;
+	table = ipidev->table;
+	chan_count = mtk_rpdev->rpdev.src;
+
+	ipidev->ipi_inited = 0;
+	mtk_ipi_release_rpmsg(mtk_rpdev, table, chan_count);
+	kfree(table);
+	ipidev->mrpdev = NULL;
+	ipidev->table = NULL;
+	ipidev->mbdev = NULL;
+
+	return IPI_ACTION_DONE;
+}
+EXPORT_SYMBOL(mtk_ipi_device_unregister);
 
 int mtk_ipi_device_reset(struct mtk_ipi_device *ipidev)
 {

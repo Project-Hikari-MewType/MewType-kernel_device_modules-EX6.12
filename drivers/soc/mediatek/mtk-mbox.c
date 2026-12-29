@@ -61,7 +61,7 @@ int mtk_mbox_write_hd(struct mtk_mbox_device *mbdev, unsigned int mbox,
 	uint32_t len;
 	unsigned long flags;
 
-	if (!mbdev) {
+	if (!mbdev || !mbdev->info_table) {
 		pr_notice("[MBOX]write header fail, dev null");
 		return MBOX_PLT_ERR;
 	}
@@ -73,6 +73,8 @@ int mtk_mbox_write_hd(struct mtk_mbox_device *mbdev, unsigned int mbox,
 
 	minfo = &(mbdev->info_table[mbox]);
 	base = minfo->base;
+	if (!base)
+		return MBOX_PLT_ERR;
 	slot_ofs = slot * MBOX_SLOT_SIZE;
 	size = minfo->slot;
 	ipimsg = (struct mtk_ipi_msg *)msg;
@@ -118,7 +120,7 @@ int mtk_mbox_read_hd(struct mtk_mbox_device *mbdev, unsigned int mbox,
 	void __iomem *base;
 	unsigned long flags;
 
-	if (!mbdev) {
+	if (!mbdev || !mbdev->info_table) {
 		pr_notice("[MBOX]read header fail, dev null");
 		return MBOX_PLT_ERR;
 	}
@@ -130,6 +132,8 @@ int mtk_mbox_read_hd(struct mtk_mbox_device *mbdev, unsigned int mbox,
 
 	minfo = &(mbdev->info_table[mbox]);
 	base = minfo->base;
+	if (!base)
+		return MBOX_PLT_ERR;
 	slot_ofs = slot * MBOX_SLOT_SIZE;
 	size = minfo->slot;
 	ipihd = (struct mtk_ipi_msg_hd *)(base + slot_ofs);
@@ -165,7 +169,7 @@ int mtk_mbox_write(struct mtk_mbox_device *mbdev, unsigned int mbox,
 	void __iomem *base;
 	unsigned long flags;
 
-	if (!mbdev) {
+	if (!mbdev || !mbdev->info_table) {
 		pr_notice("[MBOX]write fail, dev or ptr null");
 		return MBOX_PLT_ERR;
 	}
@@ -175,6 +179,8 @@ int mtk_mbox_write(struct mtk_mbox_device *mbdev, unsigned int mbox,
 
 	minfo = &(mbdev->info_table[mbox]);
 	base = minfo->base;
+	if (!base)
+		return MBOX_PLT_ERR;
 	slot_ofs = slot * MBOX_SLOT_SIZE;
 	size = minfo->slot;
 
@@ -209,7 +215,7 @@ int mtk_mbox_read(struct mtk_mbox_device *mbdev, unsigned int mbox,
 	void __iomem *base;
 	unsigned long flags;
 
-	if (!mbdev || !data) {
+	if (!mbdev || !mbdev->info_table || !data) {
 		pr_notice("[MBOX]read fail,dev or ptr null");
 		return MBOX_PLT_ERR;
 	}
@@ -219,6 +225,8 @@ int mtk_mbox_read(struct mtk_mbox_device *mbdev, unsigned int mbox,
 
 	minfo = &(mbdev->info_table[mbox]);
 	base = minfo->base;
+	if (!base)
+		return MBOX_PLT_ERR;
 	slot_ofs = slot * MBOX_SLOT_SIZE;
 	size = minfo->slot;
 
@@ -249,13 +257,15 @@ int mtk_mbox_clr_irq(struct mtk_mbox_device *mbdev, unsigned int mbox,
 {
 	struct mtk_mbox_info *minfo;
 
-	if (!mbdev)
+	if (!mbdev || !mbdev->info_table)
 		return MBOX_PLT_ERR;
 
 	if (mbox >= mbdev->count)
 		return MBOX_IRQ_ERR;
 
 	minfo = &(mbdev->info_table[mbox]);
+	if (!minfo->clr_irq_reg)
+		return MBOX_PLT_ERR;
 	writel(irq, minfo->clr_irq_reg);
 
 	return MBOX_DONE;
@@ -272,13 +282,15 @@ int mtk_mbox_trigger_irq(struct mtk_mbox_device *mbdev, unsigned int mbox,
 	struct mtk_mbox_info *minfo;
 	unsigned long flags;
 
-	if (!mbdev)
+	if (!mbdev || !mbdev->info_table)
 		return MBOX_PLT_ERR;
 
 	if (mbox >= mbdev->count)
 		return MBOX_IRQ_ERR;
 
 	minfo = &(mbdev->info_table[mbox]);
+	if (!minfo->set_irq_reg)
+		return MBOX_PLT_ERR;
 	spin_lock_irqsave(&mbdev->info_table[mbox].mbox_lock, flags);
 	writel(irq, minfo->set_irq_reg);
 	minfo->record.trig_irq_count++;
@@ -300,15 +312,17 @@ unsigned int mtk_mbox_check_send_irq(struct mtk_mbox_device *mbdev,
 	unsigned int reg, irq_state;
 	unsigned long flags;
 
-	if (!mbdev)
+	if (!mbdev || !mbdev->info_table)
 		return 0;
 
 	if (mbox >= mbdev->count)
 		return 0;
 
+	minfo = &(mbdev->info_table[mbox]);
+	if (!minfo->send_status_reg && !minfo->set_irq_reg)
+		return 0;
 	spin_lock_irqsave(&mbdev->info_table[mbox].mbox_lock, flags);
 	irq_state = 0;
-	minfo = &(mbdev->info_table[mbox]);
 	if (minfo->send_status_reg)
 		reg = readl(minfo->send_status_reg);
 	else
@@ -336,14 +350,15 @@ unsigned int mtk_mbox_read_recv_irq(struct mtk_mbox_device *mbdev,
 	struct mtk_mbox_info *minfo;
 	unsigned int reg;
 
-	if (!mbdev)
+	if (!mbdev || !mbdev->info_table)
 		return 0;
 
 	if (mbox >= mbdev->count)
 		return 0;
 
 	minfo = &(mbdev->info_table[mbox]);
-
+	if (!minfo->recv_status_reg && !minfo->clr_irq_reg)
+		return 0;
 	if (minfo->recv_status_reg)
 		reg = readl(minfo->recv_status_reg);
 	else
@@ -362,13 +377,15 @@ int mtk_mbox_set_base_reg(struct mtk_mbox_device *mbdev, unsigned int mbox,
 {
 	struct mtk_mbox_info *minfo;
 
-	if (!mbdev)
+	if (!mbdev || !mbdev->info_table)
 		return MBOX_PLT_ERR;
 
 	if (mbox >= mbdev->count)
 		return MBOX_PARA_ERR;
 
 	minfo = &(mbdev->info_table[mbox]);
+	if (!minfo->init_base_reg)
+		return MBOX_PLT_ERR;
 	writel(addr, minfo->init_base_reg);
 
 
@@ -387,12 +404,15 @@ int mtk_mbox_set_base_addr(struct mtk_mbox_device *mbdev, unsigned int mbox,
 	unsigned long flags;
 	int ret;
 
-	if (!mbdev)
+	if (!mbdev || !mbdev->info_table)
 		return MBOX_PLT_ERR;
 
 	if (mbox >= mbdev->count)
 		return MBOX_PARA_ERR;
 
+	minfo = &(mbdev->info_table[mbox]);
+	if (!minfo->base)
+		return MBOX_PLT_ERR;
 	spin_lock_irqsave(&mbdev->info_table[mbox].mbox_lock, flags);
 	ret = mtk_mbox_set_base_reg(mbdev, mbox, addr);
 
@@ -402,7 +422,6 @@ int mtk_mbox_set_base_addr(struct mtk_mbox_device *mbdev, unsigned int mbox,
 		return ret;
 	}
 
-	minfo = &(mbdev->info_table[mbox]);
 	writel(addr, minfo->base);
 	spin_unlock_irqrestore(&mbdev->info_table[mbox].mbox_lock, flags);
 
@@ -445,7 +464,7 @@ int mtk_mbox_polling(struct mtk_mbox_device *mbdev, unsigned int mbox,
 	unsigned int recv_pin_index;
 	int ret;
 
-	if (!mbdev || !pin_recv || !data)
+	if (!mbdev || !mbdev->info_table || !pin_recv || !data)
 		return MBOX_PLT_ERR;
 
 	if (mbox >= mbdev->count || pin_recv->mbox >= mbdev->count)
@@ -455,6 +474,8 @@ int mtk_mbox_polling(struct mtk_mbox_device *mbdev, unsigned int mbox,
 	if (recv_pin_index >= BITS_PER_TYPE(unsigned int))
 		return MBOX_PARA_ERR;
 	minfo = &(mbdev->info_table[mbox]);
+	if (!minfo->base || !minfo->clr_irq_reg)
+		return MBOX_PLT_ERR;
 	if (pin_recv->offset >= minfo->slot ||
 	    pin_recv->msg_size > minfo->slot - pin_recv->offset)
 		return MBOX_PARA_ERR;
@@ -509,6 +530,9 @@ static void mtk_mbox_set_lock(struct mtk_mbox_device *mbdev, unsigned int mbox,
 	struct mtk_mbox_pin_recv *pin_recv;
 	int i;
 
+	if (!mbdev || !mbdev->pin_recv_table)
+		return;
+
 	for (i = 0; i < mbdev->recv_count; i++) {
 		pin_recv = &(mbdev->pin_recv_table[i]);
 		if (pin_recv->mbox != mbox)
@@ -525,7 +549,7 @@ static irqreturn_t mtk_mbox_isr(int irq, void *dev_id)
 	unsigned int mbox, irq_status, irq_temp;
 	struct mtk_mbox_pin_recv *pin_recv = NULL;
 	struct mtk_mbox_info *minfo = (struct mtk_mbox_info *)dev_id;
-	struct mtk_mbox_device *mbdev = minfo->mbdev;
+	struct mtk_mbox_device *mbdev;
 	struct mtk_ipi_msg_hd *ipihead;
 	unsigned long flags;
 	const uint64_t timeout_time = 5 * 1000 * 1000;
@@ -534,6 +558,12 @@ static irqreturn_t mtk_mbox_isr(int irq, void *dev_id)
 	//void *user_data;
 	int ret;
 	int i;
+
+	if (!minfo || !minfo->mbdev)
+		return IRQ_NONE;
+	mbdev = minfo->mbdev;
+	if (!mbdev->info_table || !mbdev->pin_recv_table)
+		return IRQ_NONE;
 
 	start_time = cpu_clock(0);
 	mbox = minfo->id;
@@ -765,6 +795,10 @@ int mtk_mbox_probe(struct platform_device *pdev, struct mtk_mbox_device *mbdev,
 	struct resource *res;
 	unsigned int m_attri = 0xFFFFFFFF;
 	unsigned long mbox_flag = IRQF_NO_SUSPEND | IRQF_TRIGGER_NONE;
+
+	if (!mbdev || !mbdev->info_table || mbox >= mbdev->count)
+		return MBOX_PARA_ERR;
+
 	minfo = &(mbdev->info_table[mbox]);
 
 	if (pdev) {
@@ -775,9 +809,9 @@ int mtk_mbox_probe(struct platform_device *pdev, struct mtk_mbox_device *mbdev,
 			goto mtk_mbox_probe_fail;
 		}
 		minfo->base = devm_ioremap_resource(dev, res);
-
 		if (IS_ERR((void const *) minfo->base)) {
 			pr_err("MBOX %d can't remap base\n", mbox);
+			minfo->base = NULL;
 			goto mtk_mbox_probe_fail;
 		}
 
@@ -786,23 +820,39 @@ int mtk_mbox_probe(struct platform_device *pdev, struct mtk_mbox_device *mbdev,
 		/*init reg*/
 		snprintf(name, sizeof(name), "mbox%d_init", mbox);
 		res = platform_get_resource_byname(pdev, IORESOURCE_MEM, name);
-		minfo->init_base_reg = devm_ioremap_resource(dev, res);
-		if (IS_ERR((void const *) minfo->init_base_reg))
-			pr_err("MBOX %d can't find init reg\n", mbox);
+		if (res) {
+			minfo->init_base_reg = devm_ioremap_resource(dev, res);
+			if (IS_ERR((void const *) minfo->init_base_reg)) {
+				pr_err("MBOX %d can't remap init reg\n", mbox);
+				minfo->init_base_reg = NULL;
+			}
+		} else {
+			minfo->init_base_reg = NULL;
+		}
 		/*set irq reg*/
 		snprintf(name, sizeof(name), "mbox%d_set", mbox);
 		res = platform_get_resource_byname(pdev, IORESOURCE_MEM, name);
+		if (!res) {
+			pr_err("MBOX %d can't find set reg\n", mbox);
+			goto mtk_mbox_probe_fail;
+		}
 		minfo->set_irq_reg = devm_ioremap_resource(dev, res);
 		if (IS_ERR((void const *) minfo->set_irq_reg)) {
-			pr_err("MBOX %d can't find set reg\n", mbox);
+			pr_err("MBOX %d can't remap set reg\n", mbox);
+			minfo->set_irq_reg = NULL;
 			goto mtk_mbox_probe_fail;
 		}
 		/*clear reg*/
 		snprintf(name, sizeof(name), "mbox%d_clr", mbox);
 		res = platform_get_resource_byname(pdev, IORESOURCE_MEM, name);
+		if (!res) {
+			pr_err("MBOX %d can't find clr reg\n", mbox);
+			goto mtk_mbox_probe_fail;
+		}
 		minfo->clr_irq_reg = devm_ioremap_resource(dev, res);
 		if (IS_ERR((void const *) minfo->clr_irq_reg)) {
-			pr_err("MBOX %d can't find clr reg\n", mbox);
+			pr_err("MBOX %d can't remap clr reg\n", mbox);
+			minfo->clr_irq_reg = NULL;
 			goto mtk_mbox_probe_fail;
 		}
 		/*send status reg*/
@@ -862,6 +912,15 @@ int mtk_mbox_probe(struct platform_device *pdev, struct mtk_mbox_device *mbdev,
 	return MBOX_DONE;
 
 mtk_mbox_probe_fail:
+	minfo->base = NULL;
+	minfo->init_base_reg = NULL;
+	minfo->set_irq_reg = NULL;
+	minfo->clr_irq_reg = NULL;
+	minfo->send_status_reg = NULL;
+	minfo->recv_status_reg = NULL;
+	minfo->irq_num = -1;
+	minfo->enable = false;
+	minfo->mbdev = NULL;
 	return MBOX_CONFIG_ERR;
 }
 EXPORT_SYMBOL_GPL(mtk_mbox_probe);
@@ -1022,7 +1081,8 @@ void mtk_mbox_dump_recv_pin(struct mtk_mbox_device *mbdev,
 {
 	unsigned int irq_reg;
 
-	if (mbdev && pin_recv) {
+	if (mbdev && mbdev->info_table && pin_recv &&
+	    pin_recv->mbox < mbdev->count) {
 		irq_reg = mtk_mbox_read_recv_irq(mbdev, pin_recv->mbox);
 		printk_deferred(KERN_ERR "[MBOX]dev=%s mbox=%u recv irq status=%x\n",
 			mbdev->name, pin_recv->mbox, irq_reg);
