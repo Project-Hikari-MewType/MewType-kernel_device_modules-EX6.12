@@ -1850,14 +1850,6 @@ static int gpufreq_shared_memory_init(void)
 		goto done;
 	}
 
-	/* Transfer physical addr to virtual addr */
-	gpueb_mem_va = (phys_addr_t)(size_t)ioremap_wc(gpueb_mem_pa, gpueb_mem_size);
-	if (unlikely(!gpueb_mem_va)) {
-		GPUFREQ_LOGE("fail to get gpueb reserved memory virtual address");
-		ret = GPUFREQ_ENOENT;
-		goto done;
-	}
-
 	/* init gpufreq shared memory from gpueb shared memory */
 	of_property_read_u32_index(of_gpueb,
 		"gpueb-mem-table", GPUFREQ_MEM_TABLE_IDX, &gpufreq_mem_size);
@@ -1866,6 +1858,21 @@ static int gpufreq_shared_memory_init(void)
 		ret = GPUFREQ_ENOENT;
 		goto done;
 	}
+	if (unlikely(gpufreq_mem_size > gpueb_mem_size)) {
+		GPUFREQ_LOGE("gpufreq shared memory size %u exceeds gpueb reserved size %llu",
+			gpufreq_mem_size, (unsigned long long)gpueb_mem_size);
+		ret = GPUFREQ_EINVAL;
+		goto done;
+	}
+
+	/* Transfer physical addr to virtual addr */
+	gpueb_mem_va = (phys_addr_t)(size_t)ioremap_wc(gpueb_mem_pa, gpueb_mem_size);
+	if (unlikely(!gpueb_mem_va)) {
+		GPUFREQ_LOGE("fail to get gpueb reserved memory virtual address");
+		ret = GPUFREQ_ENOENT;
+		goto done;
+	}
+
 	/* gpufreq shared memory start from the beginning of gpueb's */
 	gpufreq_mem_pa = gpueb_mem_pa;
 	gpufreq_mem_va = gpueb_mem_va;
@@ -1906,10 +1913,23 @@ static int gpufreq_gpueb_init(void)
 		ret = GPUFREQ_ENOENT;
 		goto done;
 	}
-	mtk_ipi_register(get_gpueb_ipidev(), g_ipi_channel, NULL, NULL, (void *)&g_recv_msg);
+	ret = mtk_ipi_register(get_gpueb_ipidev(), g_ipi_channel, NULL, NULL,
+		(void *)&g_recv_msg);
+	if (unlikely(ret != IPI_ACTION_DONE)) {
+		GPUFREQ_LOGE("fail to register gpufreq ipi channel (%d)", ret);
+		gpufreq_abort();
+		ret = GPUFREQ_EINVAL;
+		goto done;
+	}
 
 	/* init ipi magic number */
 	gpueb_gpr_addr = gpueb_get_gpr_addr(GPUEB_SRAM_GPR13);
+	if (unlikely(!gpueb_gpr_addr)) {
+		GPUFREQ_LOGE("fail to get gpueb gpr address");
+		gpufreq_abort();
+		ret = GPUFREQ_EINVAL;
+		goto done;
+	}
 	g_ipi_magic = readl(gpueb_gpr_addr);
 	if (unlikely(!g_ipi_magic)) {
 		GPUFREQ_LOGE("fail to init ipi magic number");
