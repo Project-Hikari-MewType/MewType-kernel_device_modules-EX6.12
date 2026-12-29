@@ -392,20 +392,32 @@ static noinline
 struct dma_buf *get_dmabuf_from_file(struct file *file)
 {
 	struct file tmp_file;
+	struct file *got_file;
+	struct dma_buf *dmabuf;
 
 	/*
 	 * 1. add invalid pointer check
 	 * 2. atomic check(file count != 0) and add 1 reference
+	 *
+	 * Do not use get_file_rcu() here: it retries forever when the file
+	 * count is already zero, which deadlocks against fput() waiting on
+	 * dmabuf_list_mutex held by the caller.  A single attempt is enough;
+	 * a file that is being released is simply skipped.
 	 */
-	if (!get_kernel_nofault(tmp_file, file) &&
-	    is_dma_buf_file(file)) {
-		struct file *got_file = get_file_rcu(&file);
+	if (get_kernel_nofault(tmp_file, file))
+		return ERR_PTR(-EINVAL);
 
-		if (got_file)
-			return (struct dma_buf *)got_file->private_data;
+	got_file = get_file_active(&file);
+	if (!got_file)
+		return ERR_PTR(-EINVAL);
+
+	if (!is_dma_buf_file(got_file) || !got_file->private_data) {
+		fput(got_file);
+		return ERR_PTR(-EINVAL);
 	}
 
-	return ERR_PTR(-EINVAL);
+	dmabuf = got_file->private_data;
+	return dmabuf;
 }
 
 typedef int (*mtk_dma_buf_each_cb)(const struct dma_buf *dmabuf, void *private);
@@ -622,7 +634,12 @@ dmabuf_rbtree_dbg_add_return(struct dump_fd_data *fd_data, const struct dma_buf 
 		} else if (ino < pos->inode) {
 			ppn = &rb->rb_left;
 		} else {
-			WARN_ON(1);
+			/*
+			 * The node already exists.  The caller hands over its
+			 * reference, so drop it before returning the existing
+			 * node to keep the reference count balanced.
+			 */
+			dma_buf_put((struct dma_buf *)dmabuf);
 			return pos;
 		}
 	}
@@ -904,10 +921,9 @@ static int dmabuf_rbtree_add_vmas(struct dump_fd_data *fd_data)
 			goto out;
 
 		file = vma->vm_file;
-		if (IS_ERR_OR_NULL(get_dmabuf_from_file(file)))
+		dmabuf = get_dmabuf_from_file(file);
+		if (IS_ERR_OR_NULL(dmabuf))
 			goto next_vma;
-
-		dmabuf = file->private_data;
 
 		/* heap is valid but buffer is not from this heap */
 		if (heap && !is_dmabuf_from_heap(dmabuf, heap)) {
