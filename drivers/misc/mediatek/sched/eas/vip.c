@@ -268,6 +268,11 @@ struct task_struct *next_vip_runnable_in_cpu(struct rq *rq, int type)
 			continue;
 
 		p = vts_to_ts(tmp_vts);
+		if (task_rq(p) != rq || !task_on_rq_queued(p) ||
+		    p->se.sched_delayed || task_on_cpu(rq, p) ||
+		    is_migration_disabled(p))
+			continue;
+
 		/* we should pull runnable here, so don't pull curr*/
 		if (!rq->curr || p->pid != rq->curr->pid)
 			return p;
@@ -993,6 +998,12 @@ void vip_enqueue_task(struct rq *rq, struct task_struct *p)
 	if (vip_prio == NOT_VIP)
 		return;
 
+	if (p->se.sched_delayed || !p->se.on_rq)
+		return;
+
+	if (vts->vip_list.next && link_with_others(&vts->vip_list))
+		return;
+
 	/*
 	 * This can happen during migration or enq/deq for prio/class change.
 	 * it was once VIP but got demoted, it will not be VIP until
@@ -1181,6 +1192,23 @@ void vip_scheduler_tick(void *unused, struct rq *rq)
 #endif
 
 extern void set_next_entity(struct cfs_rq *cfs_rq, struct sched_entity *se);
+
+static bool vip_task_is_runnable(struct rq *rq, struct task_struct *p)
+{
+	struct sched_entity *se;
+
+	if (task_rq(p) != rq || !task_on_rq_queued(p))
+		return false;
+
+	se = &p->se;
+	for_each_sched_entity(se) {
+		if (!se->on_rq || se->sched_delayed)
+			return false;
+	}
+
+	return true;
+}
+
 void vip_replace_next_task_fair(void *unused, struct rq *rq, struct task_struct **p,
 				struct task_struct *prev)
 {
@@ -1190,7 +1218,7 @@ void vip_replace_next_task_fair(void *unused, struct rq *rq, struct task_struct 
 
 	(void)prev;
 
-	if (unlikely(!vip_enable))
+	if (unlikely(!vip_enable) || !*p)
 		return;
 
 	/* We don't have VIP tasks queued */
@@ -1199,11 +1227,13 @@ void vip_replace_next_task_fair(void *unused, struct rq *rq, struct task_struct 
 		return;
 	}
 
-	/* Return the first task from VIP queue */
-	vts = list_first_entry(&vrq->vip_tasks, struct vip_task_struct, vip_list);
-	vip = vts_to_ts(vts);
-
-	*p = vip;
+	list_for_each_entry(vts, &vrq->vip_tasks, vip_list) {
+		vip = vts_to_ts(vts);
+		if (vip_task_is_runnable(rq, vip)) {
+			*p = vip;
+			return;
+		}
+	}
 }
 
 __no_kcsan
@@ -1320,9 +1350,13 @@ void vip_push_runnable(struct rq *src_rq)
 	if (in_interrupt())
 		goto unlock;
 
-	if ((task_rq(task_to_pushed) != src_rq) ||
-		(cpu_rq(task_cpu(task_to_pushed))->curr->pid == task_to_pushed->pid) ||
-		(!task_on_rq_queued(task_to_pushed)))
+	if (task_rq(task_to_pushed) != src_rq ||
+	    task_on_cpu(src_rq, task_to_pushed) ||
+	    src_rq->curr == task_to_pushed ||
+	    !task_on_rq_queued(task_to_pushed) ||
+	    task_to_pushed->se.sched_delayed ||
+	    is_migration_disabled(task_to_pushed) ||
+	    !cpumask_test_cpu(new_cpu, task_to_pushed->cpus_ptr))
 		goto unlock;
 
 	/* de-queue from curr rq */
@@ -1358,6 +1392,9 @@ void vip_sched_switch(struct task_struct *prev, struct task_struct *next, struct
 		return;
 
 	if (READ_ONCE(prev->__state) != TASK_RUNNING)
+		return;
+
+	if (prev->se.sched_delayed || is_migration_disabled(prev))
 		return;
 
 	if (next->prio == 0)

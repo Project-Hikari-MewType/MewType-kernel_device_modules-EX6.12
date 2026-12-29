@@ -2519,7 +2519,8 @@ static struct task_struct *detach_a_hint_task(struct rq *src_rq, int dst_cpu)
 		if (!cpumask_test_cpu(dst_cpu, p->cpus_ptr))
 			continue;
 
-		if (task_on_cpu(src_rq, p))
+		if (task_on_cpu(src_rq, p) || p->se.sched_delayed ||
+		    is_migration_disabled(p))
 			continue;
 
 		task_util = uclamp_task_util(p);
@@ -2573,7 +2574,9 @@ static int mtk_active_load_balance_cpu_stop(void *data)
 		target_rq == busiest_rq)
 		goto out_unlock;
 
-	if (!task_on_rq_queued(target_task))
+	if (!task_on_rq_queued(target_task) ||
+	    target_task->se.sched_delayed ||
+	    is_migration_disabled(target_task))
 		goto out_unlock;
 
 	if (!cpu_active(busiest_cpu) || !cpu_active(target_cpu))
@@ -2618,8 +2621,10 @@ int migrate_running_task(int this_cpu, struct task_struct *p, struct rq *target,
 	compute_effective_softmask(p, &latency_sensitive, &effective_softmask);
 	raw_spin_rq_lock_irqsave(target, flags);
 	if (!target->active_balance &&
-		(task_rq(p) == target) && READ_ONCE((p)->__state) != TASK_DEAD &&
-		 !(latency_sensitive && !cpumask_test_cpu(this_cpu, &effective_softmask))) {
+	    task_rq(p) == target && READ_ONCE(p->__state) != TASK_DEAD &&
+	    !p->se.sched_delayed && !is_migration_disabled(p) &&
+	    !(latency_sensitive &&
+	      !cpumask_test_cpu(this_cpu, &effective_softmask))) {
 		target->active_balance = 1;
 		target->push_cpu = this_cpu;
 		active_balance = true;
