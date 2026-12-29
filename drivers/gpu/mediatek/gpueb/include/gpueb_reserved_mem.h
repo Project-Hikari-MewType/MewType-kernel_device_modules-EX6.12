@@ -19,6 +19,7 @@ phys_addr_t gpueb_get_reserve_mem_phys_by_name(char *mem_id_name);
 phys_addr_t gpueb_get_reserve_mem_virt_by_name(char *mem_id_name);
 phys_addr_t gpueb_get_reserve_mem_size_by_name(char *mem_id_name);
 int gpueb_reserved_mem_init(struct platform_device *pdev);
+void gpueb_reserved_mem_deinit(void);
 
 struct gpueb_reserve_mblock {
 	unsigned int num;

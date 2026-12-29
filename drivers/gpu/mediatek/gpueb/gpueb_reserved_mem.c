@@ -48,7 +48,7 @@ RESERVEDMEM_OF_DECLARE(gpueb_reserve_mem_init,
 
 phys_addr_t gpueb_get_reserve_mem_phys(unsigned int id)
 {
-	if (id >= gpueb_mem_num) {
+	if (!gpueb_reserve_mblock_ary || id >= gpueb_mem_num) {
 		gpueb_log_d(GPUEB_TAG, "no reserve memory for %d", id);
 		return 0;
 	} else
@@ -58,7 +58,7 @@ EXPORT_SYMBOL_GPL(gpueb_get_reserve_mem_phys);
 
 phys_addr_t gpueb_get_reserve_mem_virt(unsigned int id)
 {
-	if (id >= gpueb_mem_num) {
+	if (!gpueb_reserve_mblock_ary || id >= gpueb_mem_num) {
 		gpueb_log_d(GPUEB_TAG, "no reserve memory for %d", id);
 		return 0;
 	} else
@@ -68,7 +68,7 @@ EXPORT_SYMBOL_GPL(gpueb_get_reserve_mem_virt);
 
 phys_addr_t gpueb_get_reserve_mem_size(unsigned int id)
 {
-	if (id >= gpueb_mem_num) {
+	if (!gpueb_reserve_mblock_ary || id >= gpueb_mem_num) {
 		gpueb_log_d(GPUEB_TAG, "no reserve memory for %d", id);
 		return 0;
 	} else
@@ -81,16 +81,21 @@ phys_addr_t gpueb_get_reserve_mem_phys_by_name(char *mem_id_name)
 	int id = -1;
 	int i;
 
+	if (!mem_id_name || !gpueb_reserve_mblock_ary)
+		goto not_found;
+
 	for (i = 0; i < gpueb_mem_num; i++) {
-		if (!strcmp(gpueb_reserve_mblock_ary_name[i], mem_id_name))
+		if (gpueb_reserve_mblock_ary_name[i] &&
+		    !strcmp(gpueb_reserve_mblock_ary_name[i], mem_id_name))
 			id = i;
 	}
 
+not_found:
 	if (id < 0 || id >= gpueb_mem_num) {
 		gpueb_log_d(GPUEB_TAG, "no reserve memory for %d (%s)", id, mem_id_name);
 		return 0;
-	} else
-		return gpueb_reserve_mblock_ary[id].start_phys;
+	}
+	return gpueb_reserve_mblock_ary[id].start_phys;
 }
 EXPORT_SYMBOL_GPL(gpueb_get_reserve_mem_phys_by_name);
 
@@ -99,16 +104,21 @@ phys_addr_t gpueb_get_reserve_mem_virt_by_name(char *mem_id_name)
 	int id = -1;
 	int i;
 
+	if (!mem_id_name || !gpueb_reserve_mblock_ary)
+		goto not_found;
+
 	for (i = 0; i < gpueb_mem_num; i++) {
-		if (!strcmp(gpueb_reserve_mblock_ary_name[i], mem_id_name))
+		if (gpueb_reserve_mblock_ary_name[i] &&
+		    !strcmp(gpueb_reserve_mblock_ary_name[i], mem_id_name))
 			id = i;
 	}
 
+not_found:
 	if (id < 0 || id >= gpueb_mem_num) {
 		gpueb_log_d(GPUEB_TAG, "no reserve memory for %d (%s)", id, mem_id_name);
 		return 0;
-	} else
-		return gpueb_reserve_mblock_ary[id].start_virt;
+	}
+	return gpueb_reserve_mblock_ary[id].start_virt;
 }
 EXPORT_SYMBOL_GPL(gpueb_get_reserve_mem_virt_by_name);
 
@@ -117,16 +127,21 @@ phys_addr_t gpueb_get_reserve_mem_size_by_name(char *mem_id_name)
 	int id = -1;
 	int i;
 
+	if (!mem_id_name || !gpueb_reserve_mblock_ary)
+		goto not_found;
+
 	for (i = 0; i < gpueb_mem_num; i++) {
-		if (!strcmp(gpueb_reserve_mblock_ary_name[i], mem_id_name))
+		if (gpueb_reserve_mblock_ary_name[i] &&
+		    !strcmp(gpueb_reserve_mblock_ary_name[i], mem_id_name))
 			id = i;
 	}
 
+not_found:
 	if (id < 0 || id >= gpueb_mem_num) {
 		gpueb_log_d(GPUEB_TAG, "no reserve memory for %d (%s)", id, mem_id_name);
 		return 0;
-	} else
-		return gpueb_reserve_mblock_ary[id].size;
+	}
+	return gpueb_reserve_mblock_ary[id].size;
 }
 EXPORT_SYMBOL_GPL(gpueb_get_reserve_mem_size_by_name);
 
@@ -213,10 +228,9 @@ int gpueb_reserved_mem_init(struct platform_device *pdev)
 			goto err_free;
 		}
 		if (m_idx >= gpueb_mem_num) {
-			gpueb_log_d(GPUEB_TAG, "Invalid memory index %u (num %u)",
+			gpueb_log_i(GPUEB_TAG, "Skip unexpected memory index %u (num %u)",
 				m_idx, gpueb_mem_num);
-			ret = -EINVAL;
-			goto err_free;
+			continue;
 		}
 
 		// Get reserved block's size
@@ -249,13 +263,6 @@ int gpueb_reserved_mem_init(struct platform_device *pdev)
 
 	// Init the access address for each block
 	for (i = 0; i < gpueb_mem_num; i++) {
-		if (gpueb_reserve_mblock_ary[i].size >
-		    gpueb_mem_size - accumlate_memory_size) {
-			gpueb_log_d(GPUEB_TAG,
-				"Total memory in memory table is more than reserved");
-			ret = -EINVAL;
-			goto err_unmap;
-		}
 		gpueb_reserve_mblock_ary[i].start_phys = gpueb_mem_base_phys +
 			accumlate_memory_size;
 		gpueb_reserve_mblock_ary[i].start_virt = gpueb_mem_base_virt +
@@ -267,14 +274,28 @@ int gpueb_reserved_mem_init(struct platform_device *pdev)
 			(u64)gpueb_reserve_mblock_ary[i].size);
 	}
 
+	if (accumlate_memory_size > gpueb_mem_size)
+		gpueb_log_i(GPUEB_TAG,
+			"Total memory in memory table is more than reserved");
+
 	return 0;
 
-err_unmap:
-	iounmap((void __iomem *)(uintptr_t)gpueb_mem_base_virt);
-	gpueb_mem_base_virt = 0;
 err_free:
 	vfree(gpueb_reserve_mblock_ary);
 	gpueb_reserve_mblock_ary = NULL;
 	gpueb_mem_num = 0;
 	return ret;
+}
+
+void gpueb_reserved_mem_deinit(void)
+{
+	if (gpueb_mem_base_virt) {
+		iounmap((void __iomem *)(uintptr_t)gpueb_mem_base_virt);
+		gpueb_mem_base_virt = 0;
+	}
+	vfree(gpueb_reserve_mblock_ary);
+	gpueb_reserve_mblock_ary = NULL;
+	gpueb_mem_num = 0;
+	gpueb_mem_base_phys = 0;
+	gpueb_mem_size = 0;
 }
