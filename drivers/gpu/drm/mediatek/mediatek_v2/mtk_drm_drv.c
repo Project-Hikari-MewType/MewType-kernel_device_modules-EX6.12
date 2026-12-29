@@ -7647,7 +7647,10 @@ int mtk_drm_pm_ctrl(struct mtk_drm_private *priv, enum disp_pm_action action)
 {
 	int ret = 0;
 	bool got_dsi_phy0 = false, got_dsi_phy1 = false;
-	bool got_dsi_phy2 = false, got_dpc = false;
+	bool got_dpc = false;
+#if IS_ENABLED(CONFIG_DRM_MEDIATEK_AUTO)
+	bool got_dsi_phy2 = false;
+#endif
 	bool got_mmsys = false, got_side_mmsys = false;
 	bool got_ovlsys = false, got_side_ovlsys = false;
 
@@ -7887,8 +7890,10 @@ err_pm_get:
 		pm_runtime_put_sync(priv->dpc_dev);
 		atomic_dec(&priv->kernel_pm.dpc_pm_ref);
 	}
+#if IS_ENABLED(CONFIG_DRM_MEDIATEK_AUTO)
 	if (got_dsi_phy2)
 		pm_runtime_put_sync(priv->dsi_phy2_dev);
+#endif
 	if (got_dsi_phy1)
 		pm_runtime_put_sync(priv->dsi_phy1_dev);
 	if (got_dsi_phy0)
