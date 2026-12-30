@@ -24,6 +24,7 @@
 #include <linux/slab.h>
 #include <linux/regmap.h>
 #include <linux/of.h>
+#include <linux/sysfs.h>
 
 
 #define wl2868c_err(message, ...) \
@@ -547,63 +548,92 @@ static DEVICE_ATTR(status, S_IWUSR|S_IRUSR, wl2868c_show_status, NULL);
 static DEVICE_ATTR(info, S_IWUSR|S_IRUSR, wl2868c_show_info, NULL);
 static DEVICE_ATTR(enable, S_IWUSR|S_IRUSR, wl2868c_show_enable, wl2868c_set_enable);
 
+static struct attribute *wl2868c_attrs[] = {
+	&dev_attr_status.attr,
+	&dev_attr_info.attr,
+	&dev_attr_enable.attr,
+	NULL,
+};
+
+static const struct attribute_group wl2868c_attr_group = {
+	.attrs = wl2868c_attrs,
+};
+
+static const struct attribute_group *wl2868c_groups[] = {
+	&wl2868c_attr_group,
+	NULL,
+};
+
 static int wl2868c_driver_register(int index, struct regmap *regmap)
 {
-	unsigned long ret;
+	struct wl2868c_char_dev *wl2868c_dev;
 	char device_drv_name[WL2868C_NAME_STR_LEN_MAX] = { 0 };
-	struct wl2868c_char_dev wl2868c_dev = wl2868c_dev_list[index];
+	int ret;
+
+	if (index < 0 || index >= WL2868C_MAX_NUMBER)
+		return -EINVAL;
+
+	wl2868c_dev = &wl2868c_dev_list[index];
 
 	snprintf(device_drv_name, WL2868C_NAME_STR_LEN_MAX - 1,
 		WL2868C_NAME_FMT, index);
 
 	/* Register char driver */
-	if (alloc_chrdev_region(&(wl2868c_dev.dev_no), 0, 1,
-			device_drv_name)) {
+	ret = alloc_chrdev_region(&wl2868c_dev->dev_no, 0, 1,
+				  device_drv_name);
+	if (ret) {
 		wl2868c_debug("[WL2868C] Allocate device no failed\n");
-		return -EAGAIN;
+		return ret;
 	}
 
 	/* Allocate driver */
-	wl2868c_dev.pcdev = cdev_alloc();
-	if (wl2868c_dev.pcdev == NULL) {
-		unregister_chrdev_region(wl2868c_dev.dev_no, 1);
-		wl2868c_debug("[WL2868C] Allocate mem for kobject failed\n");
-		return -ENOMEM;
+	wl2868c_dev->pcdev = cdev_alloc();
+	if (!wl2868c_dev->pcdev) {
+		ret = -ENOMEM;
+		goto err_unregister;
 	}
 
-	/* Attatch file operation. */
-	cdev_init(wl2868c_dev.pcdev, &wl2868c_file_operations);
-	wl2868c_dev.pcdev->owner = THIS_MODULE;
+	/* Attach file operation. */
+	cdev_init(wl2868c_dev->pcdev, &wl2868c_file_operations);
+	wl2868c_dev->pcdev->owner = THIS_MODULE;
 
 	/* Add to system */
-	if (cdev_add(wl2868c_dev.pcdev, wl2868c_dev.dev_no, 1)) {
-		wl2868c_debug("Attatch file operation failed\n");
-		unregister_chrdev_region(wl2868c_dev.dev_no, 1);
-		return -EAGAIN;
+	ret = cdev_add(wl2868c_dev->pcdev, wl2868c_dev->dev_no, 1);
+	if (ret) {
+		wl2868c_debug("Attach file operation failed\n");
+		cdev_put(wl2868c_dev->pcdev);
+		wl2868c_dev->pcdev = NULL;
+		goto err_unregister;
 	}
 
-	if (pwl2868c_class == NULL) {
+	if (!pwl2868c_class) {
 		pwl2868c_class = class_create(WL2868C_CLASS_NAME);
 		if (IS_ERR(pwl2868c_class)) {
-			int ret = PTR_ERR(pwl2868c_class);
+			ret = PTR_ERR(pwl2868c_class);
+			pwl2868c_class = NULL;
 			wl2868c_debug("Unable to create class, err = %d\n", ret);
-			return ret;
+			goto err_cdev_del;
 		}
 	}
 
-	wl2868c_dev.pdevice = device_create(pwl2868c_class, NULL,
-			wl2868c_dev.dev_no, NULL, device_drv_name);
-	if (wl2868c_dev.pdevice == NULL) {
-		wl2868c_debug("[WL2868C] Allocate device_create for kobject failed\n");
-		return -ENOMEM;
+	wl2868c_dev->pdevice = device_create_with_groups(pwl2868c_class, NULL,
+			wl2868c_dev->dev_no, regmap, wl2868c_groups, "%s",
+			device_drv_name);
+	if (IS_ERR(wl2868c_dev->pdevice)) {
+		ret = PTR_ERR(wl2868c_dev->pdevice);
+		wl2868c_dev->pdevice = NULL;
+		wl2868c_debug("[WL2868C] Failed to create device, err = %d\n", ret);
+		goto err_cdev_del;
 	}
 
-	wl2868c_dev.pdevice->driver_data = regmap;
-	ret = sysfs_create_file(&(wl2868c_dev.pdevice->kobj), &dev_attr_status.attr);
-	ret = sysfs_create_file(&(wl2868c_dev.pdevice->kobj), &dev_attr_info.attr);
-	ret = sysfs_create_file(&(wl2868c_dev.pdevice->kobj), &dev_attr_enable.attr);
-
 	return 0;
+
+err_cdev_del:
+	cdev_del(wl2868c_dev->pcdev);
+	wl2868c_dev->pcdev = NULL;
+err_unregister:
+	unregister_chrdev_region(wl2868c_dev->dev_no, 1);
+	return ret;
 }
 static int wl2868c_regulator_probe(struct i2c_client *client)
 {
@@ -621,7 +651,10 @@ static int wl2868c_regulator_probe(struct i2c_client *client)
 		return rc;
 	}
 
-	wl2868c_driver_register(index, regmap);
+	if (index < 0 || index >= WL2868C_MAX_NUMBER) {
+		wl2868c_err("invalid index %d\n", index);
+		return -EINVAL;
+	}
 
 	regmap = devm_regmap_init_i2c(client, &wl2868c_regmap_config);
 	if (IS_ERR(regmap)) {
@@ -646,7 +679,13 @@ static int wl2868c_regulator_probe(struct i2c_client *client)
 	rc = wl2868c_parse_regulator(regmap, &client->dev);
 	if (rc < 0) {
 		wl2868c_err("WL2868C failed to parse device tree rc=%d\n", rc);
-		return -ENODEV;
+		return rc;
+	}
+
+	rc = wl2868c_driver_register(index, regmap);
+	if (rc) {
+		wl2868c_err("WL2868C failed to register driver rc=%d\n", rc);
+		return rc;
 	}
 
 	return 0;

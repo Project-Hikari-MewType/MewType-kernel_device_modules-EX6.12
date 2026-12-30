@@ -24,6 +24,7 @@
 #include <linux/slab.h>
 #include <linux/regmap.h>
 #include <linux/of.h>
+#include <linux/sysfs.h>
 
 
 #define sgm38120_err(message, ...) \
@@ -550,63 +551,92 @@ static DEVICE_ATTR(status, S_IWUSR|S_IRUSR, sgm38120_show_status, NULL);
 static DEVICE_ATTR(info, S_IWUSR|S_IRUSR, sgm38120_show_info, NULL);
 static DEVICE_ATTR(enable, S_IWUSR|S_IRUSR, sgm38120_show_enable, sgm38120_set_enable);
 
+static struct attribute *sgm38120_attrs[] = {
+	&dev_attr_status.attr,
+	&dev_attr_info.attr,
+	&dev_attr_enable.attr,
+	NULL,
+};
+
+static const struct attribute_group sgm38120_attr_group = {
+	.attrs = sgm38120_attrs,
+};
+
+static const struct attribute_group *sgm38120_groups[] = {
+	&sgm38120_attr_group,
+	NULL,
+};
+
 static int sgm38120_driver_register(int index, struct regmap *regmap)
 {
-	unsigned long ret;
+	struct sgm38120_char_dev *sgm38120_dev;
 	char device_drv_name[SGM38120_NAME_STR_LEN_MAX] = { 0 };
-	struct sgm38120_char_dev sgm38120_dev = sgm38120_dev_list[index];
+	int ret;
+
+	if (index < 0 || index >= SGM38120_MAX_NUMBER)
+		return -EINVAL;
+
+	sgm38120_dev = &sgm38120_dev_list[index];
 
 	snprintf(device_drv_name, SGM38120_NAME_STR_LEN_MAX - 1,
 		SGM38120_NAME_FMT, index);
 
 	/* Register char driver */
-	if (alloc_chrdev_region(&(sgm38120_dev.dev_no), 0, 1,
-			device_drv_name)) {
+	ret = alloc_chrdev_region(&sgm38120_dev->dev_no, 0, 1,
+				  device_drv_name);
+	if (ret) {
 		sgm38120_debug("[SGM38120] Allocate device no failed\n");
-		return -EAGAIN;
+		return ret;
 	}
 
 	/* Allocate driver */
-	sgm38120_dev.pcdev = cdev_alloc();
-	if (sgm38120_dev.pcdev == NULL) {
-		unregister_chrdev_region(sgm38120_dev.dev_no, 1);
-		sgm38120_debug("[SGM38120] Allocate mem for kobject failed\n");
-		return -ENOMEM;
+	sgm38120_dev->pcdev = cdev_alloc();
+	if (!sgm38120_dev->pcdev) {
+		ret = -ENOMEM;
+		goto err_unregister;
 	}
 
-	/* Attatch file operation. */
-	cdev_init(sgm38120_dev.pcdev, &sgm38120_file_operations);
-	sgm38120_dev.pcdev->owner = THIS_MODULE;
+	/* Attach file operation. */
+	cdev_init(sgm38120_dev->pcdev, &sgm38120_file_operations);
+	sgm38120_dev->pcdev->owner = THIS_MODULE;
 
 	/* Add to system */
-	if (cdev_add(sgm38120_dev.pcdev, sgm38120_dev.dev_no, 1)) {
-		sgm38120_debug("Attatch file operation failed\n");
-		unregister_chrdev_region(sgm38120_dev.dev_no, 1);
-		return -EAGAIN;
+	ret = cdev_add(sgm38120_dev->pcdev, sgm38120_dev->dev_no, 1);
+	if (ret) {
+		sgm38120_debug("Attach file operation failed\n");
+		cdev_put(sgm38120_dev->pcdev);
+		sgm38120_dev->pcdev = NULL;
+		goto err_unregister;
 	}
 
-	if (psgm38120_class == NULL) {
+	if (!psgm38120_class) {
 		psgm38120_class = class_create(SGM38120_CLASS_NAME);
 		if (IS_ERR(psgm38120_class)) {
-			int ret = PTR_ERR(psgm38120_class);
+			ret = PTR_ERR(psgm38120_class);
+			psgm38120_class = NULL;
 			sgm38120_debug("Unable to create class, err = %d\n", ret);
-			return ret;
+			goto err_cdev_del;
 		}
 	}
 
-	sgm38120_dev.pdevice = device_create(psgm38120_class, NULL,
-			sgm38120_dev.dev_no, NULL, device_drv_name);
-	if (sgm38120_dev.pdevice == NULL) {
-		sgm38120_debug("[SGM38120] Allocate device_create for kobject failed\n");
-		return -ENOMEM;
+	sgm38120_dev->pdevice = device_create_with_groups(psgm38120_class, NULL,
+			sgm38120_dev->dev_no, regmap, sgm38120_groups, "%s",
+			device_drv_name);
+	if (IS_ERR(sgm38120_dev->pdevice)) {
+		ret = PTR_ERR(sgm38120_dev->pdevice);
+		sgm38120_dev->pdevice = NULL;
+		sgm38120_debug("[SGM38120] Failed to create device, err = %d\n", ret);
+		goto err_cdev_del;
 	}
 
-	sgm38120_dev.pdevice->driver_data = regmap;
-	ret = sysfs_create_file(&(sgm38120_dev.pdevice->kobj), &dev_attr_status.attr);
-	ret = sysfs_create_file(&(sgm38120_dev.pdevice->kobj), &dev_attr_info.attr);
-	ret = sysfs_create_file(&(sgm38120_dev.pdevice->kobj), &dev_attr_enable.attr);
-
 	return 0;
+
+err_cdev_del:
+	cdev_del(sgm38120_dev->pcdev);
+	sgm38120_dev->pcdev = NULL;
+err_unregister:
+	unregister_chrdev_region(sgm38120_dev->dev_no, 1);
+	return ret;
 }
 static int sgm38120_regulator_probe(struct i2c_client *client)
 {
@@ -625,13 +655,16 @@ static int sgm38120_regulator_probe(struct i2c_client *client)
 		return rc;
 	}
 
+	if (index < 0 || index >= SGM38120_MAX_NUMBER) {
+		sgm38120_err("invalid index %d\n", index);
+		return -EINVAL;
+	}
+
 	regmap = devm_regmap_init_i2c(client, &sgm38120_regmap_config);
 	if (IS_ERR(regmap)) {
 		sgm38120_err("SGM38120 failed to allocate regmap\n");
 		return PTR_ERR(regmap);
 	}
-
-	sgm38120_driver_register(index, regmap);
 
 	rc = regmap_read(regmap, 0x00, &val);
 	if (rc < 0) {
@@ -660,7 +693,13 @@ static int sgm38120_regulator_probe(struct i2c_client *client)
 	rc = sgm38120_parse_regulator(regmap, &client->dev);
 	if (rc < 0) {
 		sgm38120_err("SGM38120 failed to parse device tree rc=%d\n", rc);
-		return -ENODEV;
+		return rc;
+	}
+
+	rc = sgm38120_driver_register(index, regmap);
+	if (rc) {
+		sgm38120_err("SGM38120 failed to register driver rc=%d\n", rc);
+		return rc;
 	}
 
 	return 0;
