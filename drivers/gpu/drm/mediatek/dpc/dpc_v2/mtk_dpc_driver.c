@@ -80,7 +80,21 @@ static void __iomem *spm_ddr_emi_req;
 static void __iomem *vdisp_dvfsrc_sw_req4;
 static void __iomem *clk_disp_sel;
 
+/*
+ * g_user_0 tracks the display VCORE runtime PM handoff:
+ * 0: no VCORE power hold
+ * 1: VCORE hold owns a DPC runtime PM reference
+ * 2: VCORE hold was handed over to DPC hardware control
+ */
 static atomic_t g_user_0 = ATOMIC_INIT(0);
+static atomic_t g_user_pm_ref[DISP_VIDLE_USER_MASK + 1];
+static atomic_t g_user_voter_ref[DISP_VIDLE_USER_MASK + 1];
+static bool g_mminfra_ctrl_by_dpc;
+
+static int dpc_user_pm_get(const enum mtk_vidle_voter_user user);
+static void dpc_user_pm_put(const enum mtk_vidle_voter_user user);
+static void dpc_voter_get(const enum mtk_vidle_voter_user user);
+static void dpc_voter_put(const enum mtk_vidle_voter_user user);
 
 static const char trace_buf_mml_on[] = "C|-65536|MML1_power|1\n";
 static const char trace_buf_mml_off[] = "C|-65536|MML1_power|0\n";
@@ -1223,21 +1237,21 @@ void dpc_group_enable(const u16 group, bool en)
 
 static int dpc_config(const enum mtk_dpc_subsys subsys, bool en)
 {
-	static bool is_mminfra_ctrl_by_dpc;
-
 	/* vote power and wait mtcmos on before switch to hw mode */
 	mtk_disp_vlp_vote(VOTE_SET, DISP_VIDLE_USER_DISP_DPC_CFG);
 	mtk_disp_wait_pwr_ack(DPC_SUBSYS_DIS1);
 	mtk_disp_wait_pwr_ack(DPC_SUBSYS_DIS0);
 	mtk_disp_wait_pwr_ack(DPC_SUBSYS_OVL0);
 
-	if (!en && is_mminfra_ctrl_by_dpc) {
+	if (!en && g_mminfra_ctrl_by_dpc) {
 		mtk_dprec_logger_pr(DPREC_LOGGER_FENCE, "dpc get mminfra\n");
-		if (atomic_read(&g_user_0))	/* restore mminfra ref cnt by disp_vcore in genpd notifier */
-			dpc_vidle_power_keep(DISP_VIDLE_USER_DISP_VCORE);
-		if (dpc_pm_ctrl(true))
-			return -EFAULT;
-		is_mminfra_ctrl_by_dpc = false;
+		if (atomic_read(&g_user_0) == 2) {
+			if (dpc_user_pm_get(DISP_VIDLE_USER_DISP_VCORE))
+				return -EFAULT;
+			dpc_voter_get(DISP_VIDLE_USER_DISP_VCORE);
+			atomic_set(&g_user_0, 1);
+		}
+		g_mminfra_ctrl_by_dpc = false;
 	}
 
 	writel(en ? 0 : U32_MAX, dpc_base + DISP_REG_DPC_DISP_MASK_CFG);
@@ -1249,11 +1263,13 @@ static int dpc_config(const enum mtk_dpc_subsys subsys, bool en)
 	/* set mtcmos auto or manual mode */
 	dpc_mtcmos_auto(DPC_SUBSYS_DISP, (enum mtk_dpc_mtcmos_mode)en);
 
-	if (en && has_cap(DPC_CAP_MMINFRA_PLL) && !is_mminfra_ctrl_by_dpc) {
-		dpc_pm_ctrl(false);
-		if (atomic_read(&g_user_0))	/* put mminfra ref cnt by disp_vcore in genpd notifier */
-			dpc_vidle_power_release(DISP_VIDLE_USER_DISP_VCORE);
-		is_mminfra_ctrl_by_dpc = true;
+	if (en && has_cap(DPC_CAP_MMINFRA_PLL) && !g_mminfra_ctrl_by_dpc) {
+		if (atomic_read(&g_user_0) == 1) {
+			dpc_user_pm_put(DISP_VIDLE_USER_DISP_VCORE);
+			dpc_voter_put(DISP_VIDLE_USER_DISP_VCORE);
+			atomic_set(&g_user_0, 2);
+		}
+		g_mminfra_ctrl_by_dpc = true;
 		mtk_dprec_logger_pr(DPREC_LOGGER_FENCE, "dpc put mminfra\n");
 	}
 
@@ -1642,6 +1658,40 @@ static void mtk_disp_vlp_vote(unsigned int vote_set, unsigned int thread)
 	}
 }
 
+static int dpc_user_pm_get(const enum mtk_vidle_voter_user user)
+{
+	if (dpc_pm_ctrl(true))
+		return -EIO;
+
+	atomic_inc(&g_user_pm_ref[user]);
+	return 0;
+}
+
+static void dpc_user_pm_put(const enum mtk_vidle_voter_user user)
+{
+	if (atomic_dec_if_positive(&g_user_pm_ref[user]) < 0)
+		return;
+
+	dpc_pm_ctrl(false);
+}
+
+static void dpc_voter_get(const enum mtk_vidle_voter_user user)
+{
+	atomic_inc(&g_user_voter_ref[user]);
+	mtk_disp_vlp_vote(VOTE_SET, user);
+}
+
+static void dpc_voter_put(const enum mtk_vidle_voter_user user)
+{
+	if (atomic_dec_if_positive(&g_user_voter_ref[user]) < 0 &&
+	    atomic_read(&g_user_pm_ref[user]))
+		return;
+
+	if (!atomic_read(&g_user_pm_ref[user]) &&
+	    !atomic_read(&g_user_voter_ref[user]))
+		mtk_disp_vlp_vote(VOTE_CLR, user);
+}
+
 static int dpc_vidle_power_keep(const enum mtk_vidle_voter_user _user)
 {
 	int ret = VOTER_PM_DONE;
@@ -1653,25 +1703,25 @@ static int dpc_vidle_power_keep(const enum mtk_vidle_voter_user _user)
 	}
 
 	if (_user & VOTER_ONLY) {
-		mtk_disp_vlp_vote(VOTE_SET, user);
+		dpc_voter_get(user);
 		return VOTER_ONLY;
 	} else if (user == DISP_VIDLE_USER_TOP_CLK_ISR) {
 		/* skip pm_get to fix unstable DSI TE, mminfra power is held by DPC usually */
 		/* but if no power at this time, the user should call pm_get to ensure power */
-		mtk_disp_vlp_vote(VOTE_SET, user);
+		dpc_voter_get(user);
 		return mminfra_is_power_on() ? VOTER_ONLY : VOTER_PM_LATER;
 	}
 
-	if (dpc_pm_ctrl(true))
+	if (dpc_user_pm_get(user))
 		return VOTER_PM_FAILED;
 
-	mtk_disp_vlp_vote(VOTE_SET, user);
+	dpc_voter_get(user);
 
-	if (!g_priv->enabled || user < DISP_VIDLE_USER_CRTC) {
-		if (user == DISP_VIDLE_USER_DISP_VCORE)
-			atomic_set(&g_user_0, 1);
- 		return ret;
-	}
+	if (user == DISP_VIDLE_USER_DISP_VCORE)
+		atomic_set(&g_user_0, 1);
+
+	if (!g_priv->enabled || user < DISP_VIDLE_USER_CRTC)
+		return ret;
 
 	switch (user) {
 	case DISP_VIDLE_USER_MML1:
@@ -1714,22 +1764,35 @@ static int dpc_vidle_power_keep(const enum mtk_vidle_voter_user _user)
 	return ret;
 }
 
-static void dpc_vidle_power_release(const enum mtk_vidle_voter_user user)
+static void dpc_vidle_power_release(const enum mtk_vidle_voter_user _user)
 {
+	enum mtk_vidle_voter_user user = _user & DISP_VIDLE_USER_MASK;
+
 	if (!g_priv->vcp_is_alive) {
-		DPCFUNC("by user(%u) skipped", user & DISP_VIDLE_USER_MASK);
+		DPCFUNC("by user(%u) skipped", user);
 		return;
 	}
 
-	mtk_disp_vlp_vote(VOTE_CLR, user & DISP_VIDLE_USER_MASK);
+	if (user == DISP_VIDLE_USER_DISP_VCORE) {
+		int state = atomic_read(&g_user_0);
 
-	if ((user & VOTER_ONLY) || ((user & DISP_VIDLE_USER_MASK) == DISP_VIDLE_USER_TOP_CLK_ISR))
-		return;
+		if (!state)
+			return;
 
-	dpc_pm_ctrl(false);
-
-	if (user == DISP_VIDLE_USER_DISP_VCORE)
+		if (state == 1)
+			dpc_user_pm_put(user);
+		dpc_voter_put(user);
 		atomic_set(&g_user_0, 0);
+		return;
+	}
+
+	if ((_user & VOTER_ONLY) || (user == DISP_VIDLE_USER_TOP_CLK_ISR)) {
+		dpc_voter_put(user);
+		return;
+	}
+
+	dpc_user_pm_put(user);
+	dpc_voter_put(user);
 }
 
 static void dpc_clear_wfe_event(struct cmdq_pkt *pkt, enum mtk_vidle_voter_user user, int event)
