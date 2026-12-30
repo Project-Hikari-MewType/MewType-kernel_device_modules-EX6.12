@@ -77,6 +77,9 @@ static int fops_vcodec_open(struct file *file)
 	struct mtk_video_enc_buf *mtk_buf = NULL;
 	struct vb2_queue *src_vq;
 	int ret = 0;
+#if IS_ENABLED(CONFIG_MTK_TINYSYS_VCP_SUPPORT)
+	bool vcp_registered = false;
+#endif
 
 	ctx = kzalloc(sizeof(*ctx), GFP_KERNEL);
 	if (!ctx)
@@ -97,6 +100,7 @@ static int fops_vcodec_open(struct file *file)
 			mtk_buf = NULL;
 			return -EPERM;
 		}
+		vcp_registered = true;
 	}
 #endif
 
@@ -209,6 +213,11 @@ err_ctrls_setup:
 	kfree(ctx);
 	mutex_unlock(&dev->dev_mutex);
 
+#if IS_ENABLED(CONFIG_MTK_TINYSYS_VCP_SUPPORT)
+	if (vcp_registered)
+		vcp_deregister_feature_ex(VENC_FEATURE_ID);
+#endif
+
 	return ret;
 }
 
@@ -247,10 +256,8 @@ static int fops_vcodec_release(struct file *file)
 #if IS_ENABLED(CONFIG_MTK_TINYSYS_VCP_SUPPORT)
 	if (mtk_vcodec_is_vcp(MTK_INST_ENCODER)) {
 		ret = vcp_deregister_feature_ex(VENC_FEATURE_ID);
-		if (ret) {
+		if (ret)
 			mtk_v4l2_err("Failed to vcp_deregister_feature");
-			return -EPERM;
-		}
 	}
 #endif
 

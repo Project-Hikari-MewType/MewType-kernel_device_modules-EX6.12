@@ -90,6 +90,12 @@ static int fops_vcodec_open(struct file *file)
 	int ret = 0;
 	int i = 0;
 	struct vb2_queue *src_vq;
+#if IS_ENABLED(CONFIG_MTK_TINYSYS_VCP_SUPPORT)
+	bool vcp_registered = false;
+#if DEC_DVFS
+	bool vdec_dvfs_enabled = false;
+#endif
+#endif
 
 	vcodec_trace_begin_func();
 
@@ -117,8 +123,10 @@ static int fops_vcodec_open(struct file *file)
 			vcodec_trace_end();
 			return -EPERM;
 		}
+		vcp_registered = true;
 #if DEC_DVFS
-		mtk_mmdvfs_enable_vcp(true, VCP_PWR_USR_VDEC);
+		if (!mtk_mmdvfs_enable_vcp(true, VCP_PWR_USR_VDEC))
+			vdec_dvfs_enabled = true;
 #endif
 	}
 #endif
@@ -253,6 +261,16 @@ err_ctrls_setup:
 	kfree(ctx);
 	mutex_unlock(&dev->dev_mutex);
 
+#if IS_ENABLED(CONFIG_MTK_TINYSYS_VCP_SUPPORT)
+	if (vcp_registered) {
+#if DEC_DVFS
+		if (vdec_dvfs_enabled)
+			mtk_mmdvfs_enable_vcp(false, VCP_PWR_USR_VDEC);
+#endif
+		vcp_deregister_feature_ex(VDEC_FEATURE_ID);
+	}
+#endif
+
 	vcodec_trace_end();
 	return ret;
 }
@@ -308,11 +326,8 @@ static int fops_vcodec_release(struct file *file)
 #if IS_ENABLED(CONFIG_MTK_TINYSYS_VCP_SUPPORT)
 	if (mtk_vcodec_is_vcp(MTK_INST_DECODER)) {
 		ret = vcp_deregister_feature_ex(VDEC_FEATURE_ID);
-		if (ret) {
+		if (ret)
 			mtk_v4l2_err("Failed to vcp_deregister_feature");
-			vcodec_trace_end();
-			return -EPERM;
-		}
 #if DEC_DVFS
 		mtk_mmdvfs_enable_vcp(false, VCP_PWR_USR_VDEC);
 #endif
