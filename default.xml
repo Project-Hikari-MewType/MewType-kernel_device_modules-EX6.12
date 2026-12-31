@@ -14,13 +14,28 @@
     <linkfile src="kleaf/bazel.WORKSPACE" dest="kernel/platform/kernel-6.12/WORKSPACE" />
     <linkfile src="kleaf/bazel.sh" dest="kernel/platform/kernel-6.12/tools/bazel" />
   </project>
-  <project name="Project-Hikari-MewType/android_kernel_xiaomi_dash_build" path="kernel/platform/kernel-6.12/build/kernel" remote="github" revision="main" />
-  <!-- Matching AOSP kernel 6.12 build tools and public dependencies. -->
+  <project name="Project-Hikari-MewType/android_kernel_xiaomi_dash_build" path="kernel/platform/kernel-6.12/build/kernel" remote="github" revision="main">
+    <!-- Keep the legacy 6.12 Kleaf clang rules and bindgen 0.72.0 pinned to the local kernel build. -->
+    <copyfile src="clang-compat/kleaf/BUILD.bazel" dest="kernel/platform/kernel-6.12/prebuilts/clang/host/linux-x86/kleaf/BUILD.bazel" />
+    <copyfile src="clang-compat/kleaf/OWNERS" dest="kernel/platform/kernel-6.12/prebuilts/clang/host/linux-x86/kleaf/OWNERS" />
+    <copyfile src="clang-compat/kleaf/README.md" dest="kernel/platform/kernel-6.12/prebuilts/clang/host/linux-x86/kleaf/README.md" />
+    <copyfile src="clang-compat/kleaf/android.bzl" dest="kernel/platform/kernel-6.12/prebuilts/clang/host/linux-x86/kleaf/android.bzl" />
+    <copyfile src="clang-compat/kleaf/architecture_constants.bzl" dest="kernel/platform/kernel-6.12/prebuilts/clang/host/linux-x86/kleaf/architecture_constants.bzl" />
+    <copyfile src="clang-compat/kleaf/clang_config.bzl" dest="kernel/platform/kernel-6.12/prebuilts/clang/host/linux-x86/kleaf/clang_config.bzl" />
+    <copyfile src="clang-compat/kleaf/clang_toolchain.bzl" dest="kernel/platform/kernel-6.12/prebuilts/clang/host/linux-x86/kleaf/clang_toolchain.bzl" />
+    <copyfile src="clang-compat/kleaf/clang_toolchain_repository.bzl" dest="kernel/platform/kernel-6.12/prebuilts/clang/host/linux-x86/kleaf/clang_toolchain_repository.bzl" />
+    <copyfile src="clang-compat/kleaf/common.bzl" dest="kernel/platform/kernel-6.12/prebuilts/clang/host/linux-x86/kleaf/common.bzl" />
+    <copyfile src="clang-compat/kleaf/empty_toolchain.bzl" dest="kernel/platform/kernel-6.12/prebuilts/clang/host/linux-x86/kleaf/empty_toolchain.bzl" />
+    <copyfile src="clang-compat/kleaf/linux.bzl" dest="kernel/platform/kernel-6.12/prebuilts/clang/host/linux-x86/kleaf/linux.bzl" />
+    <copyfile src="clang-compat/kleaf/versions.bzl" dest="kernel/platform/kernel-6.12/prebuilts/clang/host/linux-x86/kleaf/versions.bzl" />
+    <copyfile src="clang-compat/linux-x86/bin/bindgen" dest="kernel/platform/kernel-6.12/prebuilts/clang-tools/linux-x86/bin/bindgen" />
+  </project>
+  <!-- Matching AOSP kernel 6.12 build tools and public dependencies. Clang r536225 comes from main-kernel-2025. -->
   <project name="platform/build/bazel_common_rules" path="kernel/platform/kernel-6.12/build/bazel_common_rules" revision="main-kernel-build-2024" />
   <project name="platform/prebuilts/clang/host/linux-x86" path="kernel/platform/kernel-6.12/prebuilts/clang/host/linux-x86" revision="main-kernel-2025" clone-depth="1" />
   <project name="platform/prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8" path="kernel/platform/kernel-6.12/prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8" revision="main-kernel-build-2024" clone-depth="1" />
   <project name="platform/prebuilts/build-tools" path="kernel/platform/kernel-6.12/prebuilts/build-tools" revision="main-kernel-build-2024" clone-depth="1" />
-  <project name="platform/prebuilts/clang-tools" path="kernel/platform/kernel-6.12/prebuilts/clang-tools" revision="main-kernel-2025" clone-depth="1" />
+  <project name="platform/prebuilts/clang-tools" path="kernel/platform/kernel-6.12/prebuilts/clang-tools" revision="main-kernel-build-2024" clone-depth="1" />
   <project name="kernel/prebuilts/build-tools" path="kernel/platform/kernel-6.12/prebuilts/kernel-build-tools" revision="main-kernel-2025" clone-depth="1" />
   <project name="platform/prebuilts/rust" path="kernel/platform/kernel-6.12/prebuilts/rust" revision="main-kernel-2025" clone-depth="1" />
   <project name="platform/system/tools/mkbootimg" path="kernel/platform/kernel-6.12/tools/mkbootimg" revision="main-kernel-build-2024" />
