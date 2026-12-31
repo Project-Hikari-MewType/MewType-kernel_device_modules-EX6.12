@@ -8,17 +8,18 @@
 
 ## 配套仓库
 
-- [Common kernel](https://github.com/Content-Creation-Club/android_kernel_common_xiaomi)
-- [Bazel MGK rules](https://github.com/Content-Creation-Club/android_kernel_build_bazel_mgk_rules)
-- [MediaTek kernel modules](https://github.com/Content-Creation-Club/android_kernel_mtk_modules_xiaomi_dash)
+- [Common kernel](https://github.com/Project-Hikari-MewType/MewType_kernel-6.12-EX)
+- [Bazel MGK rules](https://github.com/Project-Hikari-MewType/MewType_kernel_build_bazel_mgk_rules)
+- [Build scripts](https://github.com/Project-Hikari-MewType/android_kernel_xiaomi_dash_build)
+- [MediaTek kernel modules](https://github.com/Project-Hikari-MewType/MewType-kernel_vendor_mediatek_kernel_modules-EX6.12)
 
 ## 如何构建
 
 ```bash
 mkdir -p dash-kernel && cd dash-kernel
-repo init -u git@github.com:Content-Creation-Club/android_kernel_device_modules_xiaomi_dash.git -b main --depth=1
+repo init -u https://github.com/Project-Hikari-MewType/MewType-kernel_device_modules-EX6.12.git -b port/6.12 --depth=1
 repo sync -c -j8
-cd kernel/platform/kernel-6.6
+cd kernel/platform/kernel-6.12
 ./build.sh
 ```
 

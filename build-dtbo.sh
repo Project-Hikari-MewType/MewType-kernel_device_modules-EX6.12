@@ -33,7 +33,7 @@ mkdir -p "$OUT_DIR"
 
 # Kleaf needs the repo list so its WORKSPACE can see every kernel project.
 MANIFEST="$OUT_DIR/manifest.xml"
-(cd "$BUILD_TOP" && python3 vendor/rr/build/tools/kernel_kleaf_manifest.py "$KERNEL_VERSION") > "$MANIFEST"
+(cd "$BUILD_TOP" && python3 vendor/lineage/build/tools/kernel_kleaf_manifest.py "$KERNEL_VERSION") > "$MANIFEST"
 
 cd "$KERNEL_DIR"
 ./tools/bazel \
