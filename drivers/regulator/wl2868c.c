@@ -594,14 +594,15 @@ static int wl2868c_driver_register(int index, struct regmap *regmap)
 	}
 
 	/* Attach file operation. */
-	cdev_init(wl2868c_dev->pcdev, &wl2868c_file_operations);
+	wl2868c_dev->pcdev->ops = &wl2868c_file_operations;
 	wl2868c_dev->pcdev->owner = THIS_MODULE;
 
 	/* Add to system */
 	ret = cdev_add(wl2868c_dev->pcdev, wl2868c_dev->dev_no, 1);
 	if (ret) {
 		wl2868c_debug("Attach file operation failed\n");
-		cdev_put(wl2868c_dev->pcdev);
+		/* kobject_put() is normally done by cdev_del() */
+		kobject_put(&wl2868c_dev->pcdev->kobj);
 		wl2868c_dev->pcdev = NULL;
 		goto err_unregister;
 	}

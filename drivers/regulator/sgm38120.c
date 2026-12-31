@@ -597,14 +597,15 @@ static int sgm38120_driver_register(int index, struct regmap *regmap)
 	}
 
 	/* Attach file operation. */
-	cdev_init(sgm38120_dev->pcdev, &sgm38120_file_operations);
+	sgm38120_dev->pcdev->ops = &sgm38120_file_operations;
 	sgm38120_dev->pcdev->owner = THIS_MODULE;
 
 	/* Add to system */
 	ret = cdev_add(sgm38120_dev->pcdev, sgm38120_dev->dev_no, 1);
 	if (ret) {
 		sgm38120_debug("Attach file operation failed\n");
-		cdev_put(sgm38120_dev->pcdev);
+		/* kobject_put() is normally done by cdev_del() */
+		kobject_put(&sgm38120_dev->pcdev->kobj);
 		sgm38120_dev->pcdev = NULL;
 		goto err_unregister;
 	}
